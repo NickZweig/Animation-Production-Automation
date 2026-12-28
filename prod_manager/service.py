@@ -7,7 +7,6 @@ anything unless it is handed ``dry_run=False`` explicitly.
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from animprod_core.config import CoreConfig

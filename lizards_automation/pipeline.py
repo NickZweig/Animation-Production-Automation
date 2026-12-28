@@ -70,8 +70,11 @@ def run_pipeline(
         result.warnings.append("No Notion row found for this shot.")
         log("  WARN: no Notion row matched this shot code.")
     else:
-        log(f"  Notion: BG={', '.join(n.bgs) or '(none)'} "
-            f"animated={n.bg_animated} {profile.notion.queue_status_prop}={n.queue_value or '(none)'}")
+        log(
+            f"  Notion: BG={', '.join(n.bgs) or '(none)'} "
+            f"animated={n.bg_animated} "
+            f"{profile.notion.queue_status_prop}={n.queue_value or '(none)'}"
+        )
 
     # 3) Roto (Photoshop) — one PSD per asset subfolder. Skipped if this
     # project doesn't use Photoshop sequencing.
@@ -152,7 +155,9 @@ def run_pipeline(
                             continue
                         result.warnings.append(f"No PSD for BG '{bg_name}'; imported raw image.")
                         log(f"  BG->PSD off — no PSD found, importing raw BG {bg_target.name}.")
-                imports.append(ae.ImportItem(bg_target, profile.ae_bin_bg, label=f"BG {bg_target.name}"))
+                imports.append(
+                    ae.ImportItem(bg_target, profile.ae_bin_bg, label=f"BG {bg_target.name}")
+                )
     else:
         result.warnings.append("No BG assigned in Notion.")
         log("  WARN: no BG assigned in Notion.")
@@ -189,7 +194,7 @@ def run_pipeline(
         comp_dir.mkdir(parents=True, exist_ok=True)
         try:
             out = ae.run_assembly(template, out_aep, imports, profile)
-            log(f"    After Effects:\n    " + out.replace("\n", "\n    "))
+            log("    After Effects:\n    " + out.replace("\n", "\n    "))
         except Exception as e:
             result.error = f"AE assembly failed: {e}"
             log(f"  ERROR: {result.error}")

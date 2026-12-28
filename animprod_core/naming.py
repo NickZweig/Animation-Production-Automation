@@ -26,7 +26,9 @@ from typing import List, Optional
 # Form 2 must not fire inside form 3: "SH00037" would otherwise read as the
 # code "H00037", inventing a shot that does not exist.
 SHOT_CODE_PREFIXED_RE = re.compile(r"SH[_-]?(?P<code>[A-Za-z]\d{5})(?P<asset>[A-Za-z])?(?![0-9])")
-SHOT_CODE_BARE_RE = re.compile(r"(?<![A-Za-z0-9])(?P<code>[A-Za-z]\d{5})(?P<asset>[A-Za-z])?(?![0-9])")
+SHOT_CODE_BARE_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?P<code>[A-Za-z]\d{5})(?P<asset>[A-Za-z])?(?![0-9])"
+)
 SHOT_CODE_NUMERIC_RE = re.compile(r"SH[_-]?(?P<num>\d{5})(?![0-9])")
 
 # Kept for callers that just want "does this look like a shot code at all".

@@ -184,7 +184,9 @@ class MainWindow(QMainWindow):
         buttons.addWidget(self.apply_button)
         plan_layout.addLayout(buttons)
 
-        splitter.addWidget(self._wrap("Proposed changes -- nothing happens until you apply", plan_widget))
+        splitter.addWidget(
+            self._wrap("Proposed changes -- nothing happens until you apply", plan_widget)
+        )
 
         # --- log -----------------------------------------------------------
         self.log_view = QPlainTextEdit()

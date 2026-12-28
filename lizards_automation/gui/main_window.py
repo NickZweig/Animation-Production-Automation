@@ -11,7 +11,6 @@ from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
-    QFileDialog,
     QFileSystemModel,
     QHBoxLayout,
     QHeaderView,
@@ -22,9 +21,9 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSplitter,
-    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QToolBar,
     QTreeView,
     QVBoxLayout,
@@ -35,8 +34,8 @@ from .. import APP_NAME, __version__
 from ..adobe import premiere
 from ..app_config import AppConfig
 from ..models import CompStatus, Shot, ShotState
-from ..project_profile import DEFAULT_PROFILE
 from ..notion import normalize_database_id
+from ..project_profile import DEFAULT_PROFILE
 from .projects_dialog import ManageProjectsDialog
 from .workers import PipelineWorker, ScanWorker
 
@@ -265,9 +264,12 @@ class MainWindow(QMainWindow):
         token = "token set" if (p and p.has_notion_token()) else "NO token"
         stages = []
         if p:
-            if p.roto_enabled: stages.append("roto")
-            if p.bg_to_psd_enabled: stages.append("bg")
-            if p.ae_assembly_enabled: stages.append("ae")
+            if p.roto_enabled:
+                stages.append("roto")
+            if p.bg_to_psd_enabled:
+                stages.append("bg")
+            if p.ae_assembly_enabled:
+                stages.append("ae")
         dry = "DRY RUN" if self.config.dry_run else "LIVE"
         self.status_label.setText(
             f"[{name}]  {proj}    |    BG: {bg}    |    Notion: {token}"

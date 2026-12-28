@@ -59,3 +59,16 @@ Settings (and even then a live run asks you to confirm first).
 Nothing here phones home; there are no secrets in this folder (the app's Notion
 token, if any, lives in `~/.lizards_automation/` on the original machine, not in
 this package).
+
+## Linting
+
+Code style follows PEP 8 with a 99-character line limit, enforced by
+[ruff](https://docs.astral.sh/ruff/) (configured in `pyproject.toml`):
+
+```bash
+pip install ruff          # once, into your environment
+ruff check .              # report style issues
+ruff check . --fix        # auto-fix the fixable ones
+```
+
+CI will also run this on pull requests.
