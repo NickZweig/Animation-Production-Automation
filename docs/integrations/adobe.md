@@ -1,9 +1,28 @@
 # Adobe (Photoshop & After Effects)
 
-The pipeline drives Adobe Photoshop 2026 and After Effects 2026 through
+The pipeline drives Adobe Photoshop and After Effects through
 **ExtendScript** (`.jsx`), dispatched from Python via `osascript`/AppleScript.
 The shared bridge lives in `animprod_core/dcc/extendscript.py`; Lizards
 Automation re-exports it from `lizards_automation/adobe/extendscript.py`.
+
+## Which version it targets
+
+The app is **not locked to a single release year**. The profile fields
+`photoshop_app_name` / `aftereffects_app_name` name a *preferred* release (for
+example `Adobe Photoshop 2026`), but the run path passes them through
+`animprod_core.dcc.apps.resolve_app_name()`, which:
+
+1. uses the preferred name exactly when that bundle is installed — letting you
+   pin a specific year; otherwise
+2. falls back to the **newest installed** matching bundle (so a machine with
+   only Photoshop 2027 is driven correctly, with no edit needed); and
+3. if nothing matching is installed, leaves the preferred name in place so the
+   failure message still names the app that was expected.
+
+Discovery (`find_app`) scans `/Applications`, matches bundles both at the top
+level and one folder down, and prefers the plainest name — so
+`Adobe After Effects 2027` is chosen over `Adobe After Effects Render Engine
+2027`.
 
 ## How scripts are dispatched
 
@@ -45,6 +64,8 @@ project is saved as `SH_<code>.aep` into `5_Composite`.
 
 ## Requirements
 
-Photoshop 2026 and After Effects 2026 must be installed to run live. Dry Run
-mode (default) exercises the whole pipeline and logs every step without
-launching either app, so the logic can be verified without Adobe present.
+A supported Photoshop and After Effects must be installed to run live; the
+exact release year is resolved automatically (see *Which version it targets*
+above). Dry Run mode (default) exercises the whole pipeline and logs every step
+without launching either app, so the logic can be verified without Adobe
+present.

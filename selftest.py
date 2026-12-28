@@ -176,6 +176,34 @@ def test_sync_guardrails() -> None:
               any("CLEAN" in note for note in plan.notes), True)
 
 
+def test_app_resolution() -> None:
+    """Adobe app names resolve to whatever version is installed, not a year."""
+    print("adobe app resolution")
+    from animprod_core.dcc import apps
+
+    original = apps.APPLICATIONS
+    with tempfile.TemporaryDirectory() as tmp:
+        fake = Path(tmp)
+        for name in ("Adobe Photoshop 2025", "Adobe Photoshop 2027"):
+            (fake / f"{name}.app").mkdir()
+        apps.APPLICATIONS = fake
+        try:
+            # Pinned year absent -> newest installed is used instead.
+            check("falls back to newest installed",
+                  apps.resolve_app_name("Adobe Photoshop 2026", "photoshop"),
+                  "Adobe Photoshop 2027")
+            # Pinned year present -> honoured exactly.
+            check("honours an installed pin",
+                  apps.resolve_app_name("Adobe Photoshop 2025", "photoshop"),
+                  "Adobe Photoshop 2025")
+            # Nothing matching installed -> preferred returned unchanged.
+            check("preferred kept when none installed",
+                  apps.resolve_app_name("Adobe After Effects 2026", "after effects"),
+                  "Adobe After Effects 2026")
+        finally:
+            apps.APPLICATIONS = original
+
+
 def main() -> int:
     print("Production manager self-test\n")
     test_naming()
@@ -185,6 +213,7 @@ def main() -> int:
         plan = test_scan_and_rules(root)
         test_apply_and_undo(root, plan)
     test_sync_guardrails()
+    test_app_resolution()
 
     print()
     if FAILURES:

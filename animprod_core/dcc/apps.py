@@ -72,6 +72,40 @@ def find_app(*name_fragments: str) -> Optional[Path]:
     return sorted(c for c in candidates if len(c.stem) == shortest)[-1]
 
 
+def resolve_app_name(preferred: str, *fragments: str) -> str:
+    """Resolve the application name to actually drive on this machine.
+
+    Honours an exact ``preferred`` name when that bundle is installed, which
+    lets a user pin a specific year (for example a studio standardised on an
+    older release). When the pinned bundle is absent, falls back to the newest
+    installed bundle whose name matches every fragment -- so a default such as
+    ``"Adobe Photoshop 2026"`` transparently resolves to whatever Photoshop is
+    present (2025, 2027, ...) rather than failing to launch. When nothing
+    matching is installed, returns ``preferred`` unchanged so the downstream
+    failure message still names the app the caller asked for.
+
+    Parameters
+    ----------
+    preferred : str
+        The configured application name, e.g. ``profile.photoshop_app_name``.
+    *fragments : str
+        Lower-cased substrings identifying the application family, matched the
+        same way as :func:`find_app` (for example ``"photoshop"`` or
+        ``"after effects"``).
+
+    Returns
+    -------
+    str
+        The ``.app`` bundle stem to pass to ``open -a`` / ``tell application``.
+    """
+    if preferred:
+        exact = find_app(preferred)
+        if exact is not None:
+            return exact.stem
+    newest = find_app(*fragments)
+    return newest.stem if newest is not None else preferred
+
+
 def probe(key: str, *fragments: str) -> AppInfo:
     bundle = find_app(*fragments)
     return AppInfo(
