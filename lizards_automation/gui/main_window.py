@@ -32,8 +32,10 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
+from ..adobe import premiere
 from ..app_config import AppConfig
 from ..models import CompStatus, Shot, ShotState
+from ..project_profile import DEFAULT_PROFILE
 from ..notion import normalize_database_id
 from .projects_dialog import ManageProjectsDialog
 from .workers import PipelineWorker, ScanWorker
@@ -125,6 +127,7 @@ class MainWindow(QMainWindow):
         self.run_action.setEnabled(False)
         tb.addSeparator()
         add("Open Notion", self.on_open_notion)
+        add("Open in Premiere", self.on_open_in_premiere)
         self.dry_run_action = QAction("Dry Run", self)
         self.dry_run_action.setCheckable(True)
         self.dry_run_action.setChecked(self.config.dry_run)
@@ -342,6 +345,24 @@ class MainWindow(QMainWindow):
         url = f"https://www.notion.so/{db}"
         QDesktopServices.openUrl(QUrl(url))
         self.log(f"Opening Notion database: {url}")
+
+    def on_open_in_premiere(self):
+        """Launch Premiere for the selected shot, handing it its exports."""
+        row = self._selected_row()
+        if not (0 <= row < len(self._visible)):
+            QMessageBox.information(self, APP_NAME, "Select a shot first.")
+            return
+        shot = self._visible[row]
+        exports = premiere.collect_exports(shot, DEFAULT_PROFILE)
+        self.log(premiere.describe_open(shot, exports))
+        try:
+            result = premiere.open_shot_in_premiere(shot, DEFAULT_PROFILE)
+            self.log(f"  {result}")
+        except Exception as exc:  # launch failure (e.g. Premiere not installed)
+            self.log(f"  ERROR: {exc}")
+            QMessageBox.warning(
+                self, APP_NAME, f"Could not launch Premiere:\n{exc}"
+            )
 
     def on_scan(self):
         root = self._project_root()

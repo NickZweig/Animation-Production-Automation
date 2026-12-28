@@ -113,6 +113,8 @@ class ProjectProfile:
     # installed matching bundle when the exact name below is not present.
     photoshop_app_name: str = "Adobe Photoshop 2026"
     aftereffects_app_name: str = "Adobe After Effects 2026"
+    # Premiere is launched (not scripted) to hand an editor the shot's exports.
+    premiere_app_name: str = "Adobe Premiere Pro 2026"
 
     # --- Notion field mapping ---------------------------------------------
     notion: NotionFieldMap = field(default_factory=NotionFieldMap)

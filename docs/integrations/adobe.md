@@ -67,6 +67,16 @@ via `rootFolder.items`, and imports:
 PSDs are imported **as merged footage** (`ImportItem.as_comp = False`). The
 project is saved as `SH_<code>.aep` into `5_Composite`.
 
+## Premiere (launch only)
+
+Premiere is **not scripted** — there is no ExtendScript assembly step for it.
+The **Open in Premiere** toolbar button launches Premiere for the selected shot
+and hands it the shot's rendered exports (the `.mp4`/`.mov` files in the shot's
+`Exports` folder) via `open -a`, so an editor can start cutting. When the shot
+has no exports yet, Premiere is simply brought up. The app name is resolved
+version-agnostically like Photoshop and After Effects, so whatever Premiere
+release is installed is used. See `lizards_automation/adobe/premiere.py`.
+
 ## Requirements
 
 A supported Photoshop and After Effects must be installed to run live; the

@@ -212,6 +212,59 @@ def test_app_resolution() -> None:
             apps.APPLICATIONS = original
 
 
+def test_premiere_launch() -> None:
+    """Premiere export collection + the open_in_app launch command."""
+    print("premiere launch")
+    from animprod_core.dcc import apps
+    from lizards_automation.adobe import premiere
+    from lizards_automation.models import Shot
+    from lizards_automation.project_profile import DEFAULT_PROFILE as LIZ
+
+    with tempfile.TemporaryDirectory() as tmp:
+        shot_folder = Path(tmp) / "SH_A00006"
+        exports = shot_folder / LIZ.exports_subfolder
+        exports.mkdir(parents=True)
+        (exports / "SH_A00006_v02.mov").write_text("x")
+        (exports / "SH_A00006_v01.mp4").write_text("x")
+        (exports / "notes.txt").write_text("x")  # ignored (wrong suffix)
+        shot = Shot(base_code="A00006", folder=shot_folder)
+
+        found = premiere.collect_exports(shot, LIZ)
+        check("collects only video exports, sorted",
+              [p.name for p in found],
+              ["SH_A00006_v01.mp4", "SH_A00006_v02.mov"])
+        check("describe lists export count",
+              "2 export(s)" in premiere.describe_open(shot, found), True)
+
+        # Empty folder -> no exports, launch-only description.
+        empty = Shot(base_code="A00007", folder=Path(tmp) / "SH_A00007")
+        check("no exports found",
+              premiere.collect_exports(empty, LIZ), [])
+        check("describe falls back to launch-only",
+              premiere.describe_open(empty, []).startswith("launch Premiere"), True)
+
+    # open_in_app builds the right `open -a` command, with and without files.
+    calls = []
+
+    class _Done:
+        returncode = 0
+        stderr = ""
+        stdout = ""
+
+    original_run = apps.subprocess.run
+    apps.subprocess.run = lambda cmd, **kw: calls.append(cmd) or _Done()
+    try:
+        apps.open_in_app("Adobe Premiere Pro 2027", Path("/a/one.mov"))
+        check("open with a file",
+              calls[-1], ["open", "-a", "Adobe Premiere Pro 2027", "/a/one.mov"])
+        msg = apps.open_in_app("Adobe Premiere Pro 2027")
+        check("launch with no files",
+              calls[-1], ["open", "-a", "Adobe Premiere Pro 2027"])
+        check("launch message", msg, "launched Adobe Premiere Pro 2027")
+    finally:
+        apps.subprocess.run = original_run
+
+
 def main() -> int:
     print("Production manager self-test\n")
     test_naming()
@@ -222,6 +275,7 @@ def main() -> int:
         test_apply_and_undo(root, plan)
     test_sync_guardrails()
     test_app_resolution()
+    test_premiere_launch()
 
     print()
     if FAILURES:

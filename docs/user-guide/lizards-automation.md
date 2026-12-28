@@ -17,6 +17,8 @@ status), filter by comp status, and tint rows by status.
 - **Run Checked / Selected** processes the ticked rows in sequence (or the
   highlighted row if nothing is ticked).
 - **Open Notion** opens the tracker in a browser.
+- **Open in Premiere** launches Premiere for the highlighted shot and hands it
+  that shot's exports (the `.mp4`/`.mov` files in its `Exports` folder).
 - **Dry Run** (default ON) logs the plan without touching the creative apps.
 
 ## What the pipeline does (per shot)
