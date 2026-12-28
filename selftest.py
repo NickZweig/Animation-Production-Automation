@@ -212,6 +212,66 @@ def test_app_resolution() -> None:
             apps.APPLICATIONS = original
 
 
+def test_premiere_launch() -> None:
+    """Rough-cut resolution + the open_in_app launch command."""
+    print("premiere rough cut")
+    from animprod_core.dcc import apps
+    from lizards_automation.adobe import premiere
+    from lizards_automation.project_profile import DEFAULT_PROFILE as LIZ
+
+    with tempfile.TemporaryDirectory() as tmp:
+        edit = Path(tmp) / "02_EDIT"
+        edit.mkdir()
+        for name in ("LIZARDS_Rough cut_V03.prproj",
+                     "LIZARDS_Rough cut_V04.prproj",
+                     "LIZARDS_Rough cut_V04_1.prproj",
+                     "LIZARDS_Rough cut_V05.prproj",
+                     "LIZARDS_CONTENT_V09.prproj",   # higher V, but not a rough cut
+                     "LIZARDS_Rough cut_notes.txt"):  # wrong suffix
+            (edit / name).write_text("x")
+
+        found = premiere.find_rough_cut(edit, LIZ)
+        check("picks highest-version rough cut",
+              found.name if found else None, "LIZARDS_Rough cut_V05.prproj")
+        check("describe names the rough cut",
+              "LIZARDS_Rough cut_V05.prproj" in premiere.describe_open(found, edit),
+              True)
+
+        # A folder with no rough cut (only the CONTENT project) -> None.
+        other = Path(tmp) / "empty_edit"
+        other.mkdir()
+        (other / "LIZARDS_CONTENT_V01.prproj").write_text("x")
+        check("no rough cut found",
+              premiere.find_rough_cut(other, LIZ), None)
+        check("describe reports none",
+              premiere.describe_open(None, other).startswith("no rough-cut"), True)
+
+        # Missing folder -> None, never raises.
+        check("missing folder yields None",
+              premiere.find_rough_cut(Path(tmp) / "nope", LIZ), None)
+
+    # open_in_app builds the right `open -a` command, with and without files.
+    calls = []
+
+    class _Done:
+        returncode = 0
+        stderr = ""
+        stdout = ""
+
+    original_run = apps.subprocess.run
+    apps.subprocess.run = lambda cmd, **kw: calls.append(cmd) or _Done()
+    try:
+        apps.open_in_app("Adobe Premiere Pro 2027", Path("/a/rough.prproj"))
+        check("open with a file",
+              calls[-1], ["open", "-a", "Adobe Premiere Pro 2027", "/a/rough.prproj"])
+        msg = apps.open_in_app("Adobe Premiere Pro 2027")
+        check("launch with no files",
+              calls[-1], ["open", "-a", "Adobe Premiere Pro 2027"])
+        check("launch message", msg, "launched Adobe Premiere Pro 2027")
+    finally:
+        apps.subprocess.run = original_run
+
+
 def main() -> int:
     print("Production manager self-test\n")
     test_naming()
@@ -222,6 +282,7 @@ def main() -> int:
         test_apply_and_undo(root, plan)
     test_sync_guardrails()
     test_app_resolution()
+    test_premiere_launch()
 
     print()
     if FAILURES:

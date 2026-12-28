@@ -17,6 +17,9 @@ status), filter by comp status, and tint rows by status.
 - **Run Checked / Selected** processes the ticked rows in sequence (or the
   highlighted row if nothing is ticked).
 - **Open Notion** opens the tracker in a browser.
+- **Open in Premiere** opens the project's rough-cut edit — the highest-version
+  `*Rough cut*_V##.prproj` in the project's configured **Edit folder** — in
+  Premiere. Set the Edit folder in *Manage Projects* first.
 - **Dry Run** (default ON) logs the plan without touching the creative apps.
 
 ## What the pipeline does (per shot)

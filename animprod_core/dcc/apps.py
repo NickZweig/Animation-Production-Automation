@@ -129,11 +129,37 @@ def probe_all() -> List[AppInfo]:
     ]
 
 
-def open_in_app(file_path: Path, app_name: str) -> str:
-    """Hand a file to an application (no scripting, just open it)."""
+def open_in_app(app_name: str, *file_paths: Path) -> str:
+    """Launch an application, optionally handing it files to open.
+
+    No scripting -- just ``open -a``. With one or more ``file_paths`` the
+    application is asked to open them; with none it is simply brought up.
+    ``app_name`` should already be resolved (see :func:`resolve_app_name`).
+
+    Parameters
+    ----------
+    app_name : str
+        The ``.app`` bundle name to launch, e.g. ``"Adobe Premiere Pro 2027"``.
+    *file_paths : Path
+        Files to hand to the application. May be empty.
+
+    Returns
+    -------
+    str
+        A human-readable description of what was launched or opened.
+
+    Raises
+    ------
+    RuntimeError
+        If ``open`` reports a non-zero exit status.
+    """
+    paths = [str(p) for p in file_paths]
     result = subprocess.run(
-        ["open", "-a", app_name, str(file_path)], capture_output=True, text=True
+        ["open", "-a", app_name, *paths], capture_output=True, text=True
     )
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout).strip())
-    return f"opened {file_path.name} in {app_name}"
+    if file_paths:
+        names = ", ".join(p.name for p in file_paths)
+        return f"opened {names} in {app_name}"
+    return f"launched {app_name}"

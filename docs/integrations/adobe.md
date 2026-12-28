@@ -67,6 +67,21 @@ via `rootFolder.items`, and imports:
 PSDs are imported **as merged footage** (`ImportItem.as_comp = False`). The
 project is saved as `SH_<code>.aep` into `5_Composite`.
 
+## Premiere (launch only)
+
+Premiere is **not scripted** — there is no ExtendScript assembly step for it.
+The edit is a single **project-level** rough cut (not per shot), living in the
+project's configured **Edit folder** (for Lizards, `02_EDIT` — a sibling of the
+shots folder, so it is set explicitly per project in *Manage Projects*).
+
+The **Open in Premiere** toolbar button finds the **highest-version rough-cut**
+`.prproj` in that Edit folder — a `.prproj` whose name contains "rough cut"
+(case-insensitive), picking the highest `V##` (so `LIZARDS_Rough cut_V05.prproj`
+over `…_V04`) — and launches Premiere on it via `open -a`. Other `.prproj`
+files in the folder are ignored. The app name is resolved version-agnostically
+like Photoshop and After Effects, so whatever Premiere release is installed is
+used. See `lizards_automation/adobe/premiere.py`.
+
 ## Requirements
 
 A supported Photoshop and After Effects must be installed to run live; the
