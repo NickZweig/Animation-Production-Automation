@@ -27,7 +27,8 @@ class AppInfo:
         return self.path is not None
 
     def describe(self) -> str:
-        return f"{self.name}: {'found at ' + str(self.path) if self.installed else 'NOT INSTALLED'}"
+        where = f"found at {self.path}" if self.installed else "NOT INSTALLED"
+        return f"{self.name}: {where}"
 
 
 def _bundle_executable(bundle: Path) -> Optional[Path]:

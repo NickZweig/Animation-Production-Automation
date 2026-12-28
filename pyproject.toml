@@ -1,0 +1,25 @@
+# Project tooling configuration.
+#
+# Only linting/formatting config lives here for now; packaging metadata and
+# mypy/pytest config are tracked in their own issues (#19, #20). Ruff enforces
+# the repository code style: PEP 8 with a 99-character line limit (see
+# .claude/RULES.md).
+
+[tool.ruff]
+line-length = 99
+target-version = "py39"
+# Generated/vendored trees and build output are never linted.
+extend-exclude = [
+    ".venv",
+    "docs/_build",
+    "docs/api/generated",
+]
+
+[tool.ruff.lint]
+# Conservative, PEP 8-focused selection: pycodestyle errors/warnings (E/W),
+# pyflakes (F), and import sorting (I). Broader rule families (bugbear,
+# pyupgrade, ...) can be adopted later in their own PRs.
+select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["animprod_core", "lizards_automation", "prod_manager"]

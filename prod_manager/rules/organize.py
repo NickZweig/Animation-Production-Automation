@@ -19,7 +19,7 @@ Two safety rules are baked in:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import List, Optional, Set
 
 from animprod_core.naming import ParsedName, build_name
 from animprod_core.plan import KIND_MOVE, KIND_RENAME, RISK_CAUTION, Action, Plan

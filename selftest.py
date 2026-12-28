@@ -180,7 +180,6 @@ def test_app_resolution() -> None:
     """Adobe app names resolve to whatever version is installed, not a year."""
     print("adobe app resolution")
     from animprod_core.dcc import apps
-
     from animprod_core.profiles import DEFAULT_PROFILE
 
     original = apps.APPLICATIONS

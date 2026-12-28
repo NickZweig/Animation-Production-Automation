@@ -10,7 +10,7 @@ from PySide6.QtCore import QThread, Signal
 from ..app_config import AppConfig
 from ..models import Shot
 from ..notion import NotionClient, NotionError
-from ..pipeline import PipelineResult, run_pipeline
+from ..pipeline import run_pipeline
 from ..project_profile import DEFAULT_PROFILE
 from ..scanner import scan_project
 
