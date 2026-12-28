@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
+from animprod_core.dcc.apps import resolve_app_name
+
 from ..project_profile import ProjectProfile
 from . import extendscript as es
 
@@ -126,7 +128,8 @@ def run_assembly(
         result_file.unlink()
     script = build_ae_script(template, out_aep, imports, profile, result_file)
     path = es.write_script(f"assemble_{out_aep.stem}.jsx", script)
-    es.run_after_effects(path, profile.aftereffects_app_name)
+    app_name = resolve_app_name(profile.aftereffects_app_name, "after effects")
+    es.run_after_effects(path, app_name)
     if result_file.exists():
         return result_file.read_text(encoding="utf-8")
     return "(no result file written — check After Effects)"

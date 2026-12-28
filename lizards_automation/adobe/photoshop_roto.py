@@ -10,6 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List
 
+from animprod_core.dcc.apps import resolve_app_name
+
 from ..project_profile import ProjectProfile
 from . import extendscript as es
 
@@ -104,7 +106,8 @@ def run_roto(frames: List[Path], out_psd: Path, profile: ProjectProfile) -> str:
     """Generate + run the roto script. Returns Photoshop's result string."""
     script = build_roto_script(frames, out_psd, profile)
     path = es.write_script(f"roto_{out_psd.stem}.jsx", script)
-    return es.run_photoshop(path, profile.photoshop_app_name)
+    app_name = resolve_app_name(profile.photoshop_app_name, "photoshop")
+    return es.run_photoshop(path, app_name)
 
 
 # Save an image as a PSD, unchanged (no action). Used for BGs.
@@ -136,4 +139,5 @@ def run_image_to_psd(source: Path, out_psd: Path, profile: ProjectProfile) -> st
     """Open an image and save it as a PSD in place. Returns PS result string."""
     script = build_image_to_psd_script(source, out_psd)
     path = es.write_script(f"topsd_{out_psd.stem}.jsx", script)
-    return es.run_photoshop(path, profile.photoshop_app_name)
+    app_name = resolve_app_name(profile.photoshop_app_name, "photoshop")
+    return es.run_photoshop(path, app_name)

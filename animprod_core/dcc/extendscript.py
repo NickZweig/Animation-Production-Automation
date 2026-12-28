@@ -1,4 +1,8 @@
-"""Run ExtendScript (.jsx) against Photoshop / After Effects 2026 on macOS.
+"""Run ExtendScript (.jsx) against Photoshop / After Effects on macOS.
+
+The ``app_name`` passed in is whatever release is installed; callers resolve
+it version-agnostically via ``animprod_core.dcc.apps.resolve_app_name`` rather
+than hard-coding a year.
 
 Photoshop is driven with AppleScript ``do javascript``; After Effects with
 ``DoScriptFile``. Both are invoked through ``osascript``.

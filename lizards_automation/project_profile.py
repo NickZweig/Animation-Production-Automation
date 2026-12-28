@@ -108,6 +108,9 @@ class ProjectProfile:
     bg_psd_template: str = "{bg}.psd"
 
     # --- Adobe app targets (for osascript / ExtendScript) -----------------
+    # Not a hard version lock: the run path resolves these through
+    # ``animprod_core.dcc.apps.resolve_app_name``, falling back to the newest
+    # installed matching bundle when the exact name below is not present.
     photoshop_app_name: str = "Adobe Photoshop 2026"
     aftereffects_app_name: str = "Adobe After Effects 2026"
 
