@@ -1,0 +1,64 @@
+name: Bug report
+description: Something the app or pipeline does wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please do **not** paste Notion tokens, API keys, or private
+        file paths — redact them first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What is wrong?
+      description: What you expected to happen, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: >
+        The steps, command, or action in the app that triggers it. Note whether it was a
+        dry run or a live run, and which pipeline stages were enabled (roto / BG to PSD /
+        AE assembly).
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error message or output
+      description: The traceback, ExtendScript error, or a description of the wrong result.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Lizards Automation (GUI)
+        - Production Manager
+        - Notion integration
+        - Photoshop / roto
+        - After Effects / assembly
+        - animprod_core
+        - Launcher / packaging
+        - Other / unsure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      description: The commit you are on (`git rev-parse --short HEAD`), or the release.
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Project / shot (if relevant)
+      placeholder: e.g. Lizards, SH_A00016
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: e.g. macOS 15.6, Python 3.9.6, Photoshop 2026, After Effects 2026

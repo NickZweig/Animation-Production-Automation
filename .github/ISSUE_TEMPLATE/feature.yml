@@ -1,0 +1,41 @@
+name: Feature request
+description: A new capability or improvement to the apps or pipeline.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the open issues first in case this is already tracked.
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What it is for
+      description: The use case — the workflow, project, or step it would help.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Lizards Automation (GUI)
+        - Production Manager
+        - Notion integration
+        - Photoshop / roto
+        - After Effects / assembly
+        - animprod_core
+        - Launcher / packaging
+        - New / cross-cutting
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Settings, data sources, examples, or references, if you have them.
