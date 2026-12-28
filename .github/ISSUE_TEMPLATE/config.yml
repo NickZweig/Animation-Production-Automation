@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Project README
+    url: https://github.com/NickZweig/Animation-Production-Automation#readme
+    about: Setup, usage, and an overview of the apps before you file an issue.
