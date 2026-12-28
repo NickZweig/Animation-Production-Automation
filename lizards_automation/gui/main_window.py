@@ -347,16 +347,29 @@ class MainWindow(QMainWindow):
         self.log(f"Opening Notion database: {url}")
 
     def on_open_in_premiere(self):
-        """Launch Premiere for the selected shot, handing it its exports."""
-        row = self._selected_row()
-        if not (0 <= row < len(self._visible)):
-            QMessageBox.information(self, APP_NAME, "Select a shot first.")
+        """Open the project's rough-cut edit in Premiere (highest version)."""
+        p = self._active()
+        if p is None:
+            QMessageBox.information(self, APP_NAME, "Select a project first.")
             return
-        shot = self._visible[row]
-        exports = premiere.collect_exports(shot, DEFAULT_PROFILE)
-        self.log(premiere.describe_open(shot, exports))
+        if not p.edit_folder_path:
+            QMessageBox.information(
+                self, APP_NAME,
+                "No Edit folder is set for this project. Add it in "
+                "Manage Projects (the folder holding the rough-cut .prproj).",
+            )
+            return
+        edit_folder = Path(p.edit_folder_path)
+        rough_cut = premiere.find_rough_cut(edit_folder, DEFAULT_PROFILE)
+        self.log(premiere.describe_open(rough_cut, edit_folder))
+        if rough_cut is None:
+            QMessageBox.warning(
+                self, APP_NAME,
+                f"No rough-cut .prproj found in:\n{edit_folder}",
+            )
+            return
         try:
-            result = premiere.open_shot_in_premiere(shot, DEFAULT_PROFILE)
+            result = premiere.open_rough_cut(edit_folder, DEFAULT_PROFILE)
             self.log(f"  {result}")
         except Exception as exc:  # launch failure (e.g. Premiere not installed)
             self.log(f"  ERROR: {exc}")

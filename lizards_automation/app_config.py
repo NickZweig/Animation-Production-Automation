@@ -40,6 +40,9 @@ class Project:
     name: str
     project_path: str = ""
     bg_library_path: str = ""
+    # The edit folder (e.g. 02_EDIT) holding the rough-cut Premiere project.
+    # Usually a sibling of the shots folder, so it is configured explicitly.
+    edit_folder_path: str = ""
     notion_token: str = ""
     notion_database_id: str = ""
     # Empty => derive the AE template from the project profile / project root.

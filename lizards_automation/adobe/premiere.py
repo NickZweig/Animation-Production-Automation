@@ -1,88 +1,92 @@
-"""Launch Adobe Premiere Pro for a shot.
+"""Open the project's rough-cut edit in Adobe Premiere Pro.
 
-Unlike Photoshop and After Effects, Premiere is not scripted through
-ExtendScript here -- there is no assembly step. This module simply brings
-Premiere up and hands it the shot's rendered exports so an editor can start
-cutting. The application name is resolved version-agnostically, so whatever
-Premiere release is installed gets used.
+Premiere is not scripted like Photoshop / After Effects -- there is no
+ExtendScript step. The edit lives at the project level (not per shot): a
+single rough-cut Premiere project in the configured *edit folder* (for Lizards
+this is ``02_EDIT``, a sibling of the shots folder). This module finds the
+highest-version rough-cut ``.prproj`` there and launches Premiere on it. The
+application name is resolved version-agnostically, so whatever Premiere release
+is installed gets used.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
+from typing import Optional
 
 from animprod_core.dcc.apps import open_in_app, resolve_app_name
 
-from ..models import Shot
 from ..project_profile import ProjectProfile
+from ..versioning import highest_version
 
-# Rendered deliverables an editor would want handed to Premiere.
-EXPORT_SUFFIXES = {".mp4", ".mov"}
+# A rough-cut project is identified by this phrase appearing in its file name
+# (case-insensitive), so unrelated .prproj files in the same folder are ignored.
+ROUGH_CUT_HINT = "rough cut"
 
 
-def collect_exports(shot: Shot, profile: ProjectProfile) -> List[Path]:
-    """Return the shot's rendered exports, sorted by name.
+def find_rough_cut(edit_folder: Path, profile: ProjectProfile) -> Optional[Path]:
+    """Return the highest-version rough-cut ``.prproj`` in ``edit_folder``.
 
-    Looks only in the shot's ``Exports`` subfolder (``profile.exports_subfolder``)
-    for files whose suffix is in :data:`EXPORT_SUFFIXES`. A missing folder
-    yields an empty list rather than raising.
+    Only ``.prproj`` files whose name contains :data:`ROUGH_CUT_HINT`
+    (case-insensitive) are considered; among those the highest version wins
+    (using ``profile.exports_version_regex``). A missing folder or no match
+    yields ``None`` rather than raising.
 
     Parameters
     ----------
-    shot : Shot
-        The shot whose exports to gather.
+    edit_folder : Path
+        The configured edit folder (e.g. ``02_EDIT``).
     profile : ProjectProfile
-        Active project profile (provides the exports subfolder name).
+        Active project profile (provides the version-matching pattern).
 
     Returns
     -------
-    list of Path
-        Matching export files, sorted; empty when none are present.
+    Path or None
+        The chosen rough-cut project, or ``None`` when none is found.
     """
-    exports_dir = shot.folder / profile.exports_subfolder
-    if not exports_dir.is_dir():
-        return []
-    return sorted(
+    if not edit_folder.is_dir():
+        return None
+    candidates = [
         p
-        for p in exports_dir.iterdir()
-        if p.is_file() and p.suffix.lower() in EXPORT_SUFFIXES
-    )
+        for p in edit_folder.iterdir()
+        if p.is_file()
+        and p.suffix.lower() == ".prproj"
+        and ROUGH_CUT_HINT in p.name.lower()
+    ]
+    if not candidates:
+        return None
+    return highest_version(candidates, profile.exports_version_regex)
 
 
-def describe_open(shot: Shot, exports: List[Path]) -> str:
-    """Human-readable summary of what opening the shot in Premiere will do.
+def describe_open(rough_cut: Optional[Path], edit_folder: Path) -> str:
+    """Human-readable summary of what opening the rough cut will do.
 
     Parameters
     ----------
-    shot : Shot
-        The shot being opened.
-    exports : list of Path
-        The exports that will be handed to Premiere (may be empty).
+    rough_cut : Path or None
+        The resolved rough-cut project, or ``None`` when none was found.
+    edit_folder : Path
+        The edit folder that was searched.
 
     Returns
     -------
     str
         A log-friendly description.
     """
-    if exports:
-        return (
-            f"open {shot.display_name} in Premiere: "
-            f"{len(exports)} export(s) -> {', '.join(p.name for p in exports)}"
-        )
-    return f"launch Premiere (no exports found for {shot.display_name})"
+    if rough_cut is not None:
+        return f"open rough cut in Premiere: {rough_cut.name}"
+    return f"no rough-cut .prproj found in {edit_folder}"
 
 
-def open_shot_in_premiere(shot: Shot, profile: ProjectProfile) -> str:
-    """Launch Premiere, importing the shot's exports when there are any.
+def open_rough_cut(edit_folder: Path, profile: ProjectProfile) -> str:
+    """Launch Premiere on the project's highest-version rough-cut edit.
 
     Parameters
     ----------
-    shot : Shot
-        The shot to open.
+    edit_folder : Path
+        The configured edit folder to search.
     profile : ProjectProfile
-        Active project profile (provides the exports subfolder and the
-        preferred Premiere application name).
+        Active project profile (version pattern + preferred Premiere name).
 
     Returns
     -------
@@ -91,9 +95,13 @@ def open_shot_in_premiere(shot: Shot, profile: ProjectProfile) -> str:
 
     Raises
     ------
+    FileNotFoundError
+        When no rough-cut ``.prproj`` is found in ``edit_folder``.
     RuntimeError
-        If the ``open`` command fails (for example Premiere is not installed).
+        When the ``open`` command itself fails.
     """
-    exports = collect_exports(shot, profile)
+    rough_cut = find_rough_cut(edit_folder, profile)
+    if rough_cut is None:
+        raise FileNotFoundError(describe_open(None, edit_folder))
     app_name = resolve_app_name(profile.premiere_app_name, "premiere")
-    return open_in_app(app_name, *exports)
+    return open_in_app(app_name, rough_cut)

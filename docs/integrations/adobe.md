@@ -70,12 +70,17 @@ project is saved as `SH_<code>.aep` into `5_Composite`.
 ## Premiere (launch only)
 
 Premiere is **not scripted** — there is no ExtendScript assembly step for it.
-The **Open in Premiere** toolbar button launches Premiere for the selected shot
-and hands it the shot's rendered exports (the `.mp4`/`.mov` files in the shot's
-`Exports` folder) via `open -a`, so an editor can start cutting. When the shot
-has no exports yet, Premiere is simply brought up. The app name is resolved
-version-agnostically like Photoshop and After Effects, so whatever Premiere
-release is installed is used. See `lizards_automation/adobe/premiere.py`.
+The edit is a single **project-level** rough cut (not per shot), living in the
+project's configured **Edit folder** (for Lizards, `02_EDIT` — a sibling of the
+shots folder, so it is set explicitly per project in *Manage Projects*).
+
+The **Open in Premiere** toolbar button finds the **highest-version rough-cut**
+`.prproj` in that Edit folder — a `.prproj` whose name contains "rough cut"
+(case-insensitive), picking the highest `V##` (so `LIZARDS_Rough cut_V05.prproj`
+over `…_V04`) — and launches Premiere on it via `open -a`. Other `.prproj`
+files in the folder are ignored. The app name is resolved version-agnostically
+like Photoshop and After Effects, so whatever Premiere release is installed is
+used. See `lizards_automation/adobe/premiere.py`.
 
 ## Requirements
 
