@@ -9,3 +9,7 @@ prod_manager.json
 *.log
 launch.log
 Lizards_Automation.zip
+
+# docs build artifacts (Sphinx output + autosummary-generated stubs)
+docs/_build/
+docs/api/generated/
