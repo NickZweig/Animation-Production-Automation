@@ -24,6 +24,11 @@ level and one folder down, and prefers the plainest name — so
 `Adobe After Effects 2027` is chosen over `Adobe After Effects Render Engine
 2027`.
 
+The other Adobe app names on the profile (for example `premiere_app_name`)
+resolve through the same mechanism, so they are version-agnostic wherever they
+are used — even though only Photoshop and After Effects have live run paths
+today.
+
 ## How scripts are dispatched
 
 **Photoshop.** The `.jsx` is read as text *outside* the AppleScript `tell`
