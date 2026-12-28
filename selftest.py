@@ -181,10 +181,13 @@ def test_app_resolution() -> None:
     print("adobe app resolution")
     from animprod_core.dcc import apps
 
+    from animprod_core.profiles import DEFAULT_PROFILE
+
     original = apps.APPLICATIONS
     with tempfile.TemporaryDirectory() as tmp:
         fake = Path(tmp)
-        for name in ("Adobe Photoshop 2025", "Adobe Photoshop 2027"):
+        for name in ("Adobe Photoshop 2025", "Adobe Photoshop 2027",
+                     "Adobe Premiere Pro 2027"):
             (fake / f"{name}.app").mkdir()
         apps.APPLICATIONS = fake
         try:
@@ -200,6 +203,11 @@ def test_app_resolution() -> None:
             check("preferred kept when none installed",
                   apps.resolve_app_name("Adobe After Effects 2026", "after effects"),
                   "Adobe After Effects 2026")
+            # Premiere resolves version-agnostically too: the profile default
+            # ("...2026") is not installed, so the newest Premiere is used.
+            check("premiere default resolves to installed version",
+                  apps.resolve_app_name(DEFAULT_PROFILE.premiere_app_name, "premiere"),
+                  "Adobe Premiere Pro 2027")
         finally:
             apps.APPLICATIONS = original
 

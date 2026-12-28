@@ -178,11 +178,14 @@ class ProductionProfile:
     )
 
     # --- app targets ------------------------------------------------------
-    # These name a preferred release but are not a hard version lock: the
-    # Adobe run path resolves them through
-    # ``animprod_core.dcc.apps.resolve_app_name``, which honours the exact name
-    # when that bundle is installed and otherwise falls back to the newest
-    # matching bundle present. Set an explicit year here only to pin one.
+    # These name a preferred release but are not a hard version lock: pass them
+    # through ``animprod_core.dcc.apps.resolve_app_name`` at the point an app is
+    # launched or scripted. It honours the exact name when that bundle is
+    # installed and otherwise falls back to the newest matching bundle present.
+    # Set an explicit year here only to pin one. Photoshop and After Effects
+    # are resolved this way on their live ExtendScript run paths today;
+    # Premiere has no launch path yet but is resolved identically wherever it
+    # is used, so no year is baked into the code.
     photoshop_app_name: str = "Adobe Photoshop 2026"
     aftereffects_app_name: str = "Adobe After Effects 2026"
     illustrator_app_name: str = "Adobe Illustrator 2026"
