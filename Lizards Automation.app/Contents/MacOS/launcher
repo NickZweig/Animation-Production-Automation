@@ -1,0 +1,34 @@
+#!/bin/bash
+# Launcher for the Lizards Automation .app (portable — resolves its own path).
+#
+# The project lives under ~/Desktop, which macOS privacy-protects. An unsigned
+# app launched from Finder is blocked from reading it ("Operation not
+# permitted") UNLESS it has Full Disk Access. So:
+#   1) try to run directly (works once Full Disk Access is granted);
+#   2) if blocked, ask Terminal (which is allowed) to run it;
+#   3) if that fails too, explain instead of failing silently.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# .app/Contents/MacOS -> up 3 dirs is the folder containing the .app
+APP_DIR="$(cd "$HERE/../../.." && pwd)"
+
+# 1) Direct launch (works with Full Disk Access granted to this app).
+if ( cd "$APP_DIR" && ./run.sh ) >> "$APP_DIR/launch.log" 2>&1; then
+    exit 0
+fi
+
+# 2) Blocked by Desktop privacy protection. Hand off to Terminal via an Apple
+#    event (Terminal has file access). First run shows a one-time
+#    "control Terminal" prompt — click OK and the app opens.
+if osascript \
+    -e "tell application \"Terminal\" to do script \"cd '$APP_DIR' && ./run.sh\"" \
+    -e 'tell application "Terminal" to activate' >/dev/null 2>&1; then
+    exit 0
+fi
+
+# 3) Last resort: explain (this dialog needs no file access).
+osascript -e 'display dialog "Lizards Automation cannot read its files — macOS is blocking this app from the Desktop folder (privacy protection).
+
+Easiest fix: open it with “Launch Lizards Automation.command”.
+
+To make this icon work: System Settings › Privacy & Security › Full Disk Access › add Lizards Automation, then reopen." buttons {"OK"} default button 1 with title "Lizards Automation" with icon caution' >/dev/null 2>&1
+exit 1

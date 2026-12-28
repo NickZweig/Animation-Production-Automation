@@ -1,0 +1,597 @@
+"""Main application window."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import List, Optional
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QFileDialog,
+    QFileSystemModel,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSplitter,
+    QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QToolBar,
+    QTreeView,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import APP_NAME, __version__
+from ..app_config import AppConfig
+from ..models import CompStatus, Shot, ShotState
+from ..notion import normalize_database_id
+from .projects_dialog import ManageProjectsDialog
+from .workers import PipelineWorker, ScanWorker
+
+_STATE_COLORS = {
+    ShotState.DONE: "#9e9e9e",
+    ShotState.QUEUED: "#1565c0",
+    ShotState.NEEDS_PROCESSING: "#ef6c00",
+    ShotState.IDLE: "#000000",
+}
+
+# Row tint by compositing status (translucent so text stays readable + theme-safe).
+_COMP_TINT = {
+    CompStatus.DONE: QColor(27, 94, 32, 90),        # dark green
+    CompStatus.READY: QColor(76, 175, 80, 55),      # green
+    CompStatus.IN_PROGRESS: QColor(255, 193, 7, 60),  # yellow
+    CompStatus.NOT_READY: QColor(244, 67, 54, 50),  # red
+}
+
+# Order used when sorting by comp status (matches the listed order).
+_COMP_SORT_RANK = {
+    CompStatus.DONE: 0,
+    CompStatus.READY: 1,
+    CompStatus.IN_PROGRESS: 2,
+    CompStatus.NOT_READY: 3,
+}
+
+# Sort priority for the State column — Ready-for-Comp floats to the top.
+_STATE_SORT_RANK = {
+    ShotState.QUEUED: 0,
+    ShotState.NEEDS_PROCESSING: 1,
+    ShotState.IDLE: 2,
+    ShotState.DONE: 3,
+}
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.config = AppConfig.load()
+        self.shots: List[Shot] = []
+        self._visible: List[Shot] = []  # rows currently shown (after status filter)
+        self._status_filter: Optional[CompStatus] = None  # None = All
+        self._checked: set = set()   # base codes of checked shots (multi-select)
+        self._sort_col: int = 3      # default sort: State column…
+        self._sort_desc: bool = False  # …ascending => Ready for Comp on top
+        self._scan_worker: Optional[ScanWorker] = None
+        self._pipe_worker: Optional[PipelineWorker] = None
+
+        self.setWindowTitle(f"{APP_NAME} v{__version__}")
+        self.resize(1160, 720)
+
+        self._build_toolbar()
+        self._build_central()
+        self._build_statusbar()
+
+        # Restore the active project into the browser.
+        self._rebuild_projects_combo()
+        root = self._project_root()
+        if root is not None and root.exists():
+            self.tree.setRootIndex(self.fs_model.index(str(root)))
+        self._refresh_status()
+        self.log(f"{APP_NAME} ready. Open a project and Scan to begin.")
+        if self.config.dry_run:
+            self.log("DRY RUN is ON — the pipeline will only log actions. "
+                     "Turn it off in Settings to drive Photoshop/After Effects.")
+
+    # ---- construction -----------------------------------------------------
+    def _build_toolbar(self):
+        tb = QToolBar("Main")
+        tb.setMovable(False)
+        self.addToolBar(tb)
+
+        def add(text, slot):
+            act = QAction(text, self)
+            act.triggered.connect(slot)
+            tb.addAction(act)
+            return act
+
+        tb.addWidget(QLabel("Project: "))
+        self.project_combo = QComboBox()
+        self.project_combo.setMinimumWidth(160)
+        self.project_combo.currentIndexChanged.connect(self._on_project_selected)
+        tb.addWidget(self.project_combo)
+        add("Manage Projects…", self.on_manage_projects)
+        tb.addSeparator()
+        self.scan_action = add("Scan / Refresh", self.on_scan)
+        self.run_action = add("Run Checked / Selected", self.on_run_selected)
+        self.run_action.setEnabled(False)
+        tb.addSeparator()
+        add("Open Notion", self.on_open_notion)
+        self.dry_run_action = QAction("Dry Run", self)
+        self.dry_run_action.setCheckable(True)
+        self.dry_run_action.setChecked(self.config.dry_run)
+        self.dry_run_action.toggled.connect(self._on_dry_run_toggled)
+        tb.addAction(self.dry_run_action)
+
+    def _build_central(self):
+        splitter = QSplitter(Qt.Horizontal)
+
+        # Left: tabs — Shots table + filesystem browser.
+        self.tabs = QTabWidget()
+
+        # Shots table with per-row checkboxes for multi-select.
+        shots_widget = QWidget()
+        shots_layout = QVBoxLayout(shots_widget)
+        shots_layout.setContentsMargins(0, 0, 0, 0)
+
+        check_bar = QHBoxLayout()
+        for label, slot in (
+            ("Check all", lambda: self._check_all(True)),
+            ("Check queued", self._check_queued),
+            ("Clear", lambda: self._check_all(False)),
+        ):
+            btn = QPushButton(label)
+            btn.clicked.connect(slot)
+            check_bar.addWidget(btn)
+        check_bar.addSpacing(12)
+        check_bar.addWidget(QLabel("Sort:"))
+        self.sort_combo = QComboBox()
+        # (label, sort key) — an int is a column index; "comp" = comp status.
+        self._sort_items = [
+            ("Ready first", 3),
+            ("Shot #", 0),
+            ("Comp status", "comp"),
+        ]
+        for label, _ in self._sort_items:
+            self.sort_combo.addItem(label)
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_combo_changed)
+        check_bar.addWidget(self.sort_combo)
+
+        check_bar.addSpacing(12)
+        check_bar.addWidget(QLabel("Comp status:"))
+        self.status_filter = QComboBox()
+        # (label, filter value) — None means "All".
+        self._status_filter_items = [
+            ("All", None),
+            ("Done", CompStatus.DONE),
+            ("Ready to comp", CompStatus.READY),
+            ("In progress", CompStatus.IN_PROGRESS),
+            ("Not ready", CompStatus.NOT_READY),
+        ]
+        for label, _ in self._status_filter_items:
+            self.status_filter.addItem(label)
+        self.status_filter.currentIndexChanged.connect(self._on_status_filter_changed)
+        check_bar.addWidget(self.status_filter)
+        check_bar.addStretch(1)
+        self.checked_label = QLabel("0 checked")
+        check_bar.addWidget(self.checked_label)
+        shots_layout.addLayout(check_bar)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(
+            ["Shot", "Assets", "Frames", "State", "BG", "Animated"]
+        )
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._table_menu)
+        self.table.itemSelectionChanged.connect(self._on_selection_changed)
+        self.table.itemChanged.connect(self._on_item_changed)
+        self.table.itemDoubleClicked.connect(lambda *_: self.on_run_selected())
+
+        # Resizable columns (drag any divider) + click-to-sort headers.
+        hdr = self.table.horizontalHeader()
+        hdr.setSectionResizeMode(QHeaderView.Interactive)
+        hdr.setStretchLastSection(False)
+        hdr.setSectionsClickable(True)
+        hdr.setSortIndicatorShown(True)
+        hdr.sectionClicked.connect(self._on_header_clicked)
+        for col, width in enumerate((190, 60, 70, 130, 110, 80)):
+            self.table.setColumnWidth(col, width)
+
+        shots_layout.addWidget(self.table)
+        self.tabs.addTab(shots_widget, "Shots")
+
+        # Filesystem browser (navigation only).
+        self.fs_model = QFileSystemModel()
+        self.fs_model.setRootPath("")
+        self.tree = QTreeView()
+        self.tree.setModel(self.fs_model)
+        self.tree.setColumnWidth(0, 320)
+        self.tabs.addTab(self.tree, "Browse")
+
+        splitter.addWidget(self.tabs)
+
+        # Right: log console.
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        header = QHBoxLayout()
+        header.addWidget(QLabel("Log"))
+        header.addStretch(1)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(lambda: self.log_view.clear())
+        header.addWidget(clear_btn)
+        right_layout.addLayout(header)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setStyleSheet("font-family: Menlo, monospace; font-size: 12px;")
+        right_layout.addWidget(self.log_view)
+        splitter.addWidget(right)
+
+        splitter.setSizes([620, 540])
+        self.setCentralWidget(splitter)
+
+    def _build_statusbar(self):
+        self.status_label = QLabel("")
+        self.statusBar().addWidget(self.status_label)
+
+    # ---- helpers ----------------------------------------------------------
+    def log(self, text: str):
+        stamp = datetime.now().strftime("%H:%M:%S")
+        for line in str(text).splitlines() or [""]:
+            self.log_view.appendPlainText(f"{stamp}  {line}")
+
+    def _active(self):
+        return self.config.active()
+
+    def _refresh_status(self):
+        p = self._active()
+        name = p.name if p else "(no project)"
+        proj = (p.project_path if p and p.project_path else "(no path)")
+        bg = (p.bg_library_path if p and p.bg_library_path else "(no BG library)")
+        token = "token set" if (p and p.has_notion_token()) else "NO token"
+        stages = []
+        if p:
+            if p.roto_enabled: stages.append("roto")
+            if p.bg_to_psd_enabled: stages.append("bg")
+            if p.ae_assembly_enabled: stages.append("ae")
+        dry = "DRY RUN" if self.config.dry_run else "LIVE"
+        self.status_label.setText(
+            f"[{name}]  {proj}    |    BG: {bg}    |    Notion: {token}"
+            f"    |    stages: {'+'.join(stages) or 'none'}    |    {dry}"
+        )
+
+    def _project_root(self) -> Optional[Path]:
+        p = self._active()
+        return Path(p.project_path) if p and p.project_path else None
+
+    def _bg_library(self) -> Optional[Path]:
+        p = self._active()
+        return Path(p.bg_library_path) if p and p.bg_library_path else None
+
+    # ---- projects ---------------------------------------------------------
+    def _rebuild_projects_combo(self):
+        self.project_combo.blockSignals(True)
+        self.project_combo.clear()
+        for p in self.config.projects:
+            self.project_combo.addItem(p.name)
+        active = self._active()
+        if active is not None:
+            self.project_combo.setCurrentText(active.name)
+        self.project_combo.blockSignals(False)
+
+    def _on_project_selected(self, index: int):
+        if index < 0 or index >= len(self.config.projects):
+            return
+        name = self.project_combo.itemText(index)
+        self.config.set_active(name)
+        self.config.save()
+        root = self._project_root()
+        if root is not None and root.exists():
+            self.tree.setRootIndex(self.fs_model.index(str(root)))
+        self.shots = []
+        self._checked.clear()
+        self._refresh_view()
+        self._refresh_status()
+        self.log(f"Switched to project: {name}")
+
+    def on_manage_projects(self):
+        active = self._active()
+        dlg = ManageProjectsDialog(
+            self.config.projects, active.name if active else "", self
+        )
+        if dlg.exec():
+            self.config.projects = dlg.result_projects()
+            self.config.set_active(dlg.selected_name())
+            self.config.save()
+            self._rebuild_projects_combo()
+            root = self._project_root()
+            if root is not None and root.exists():
+                self.tree.setRootIndex(self.fs_model.index(str(root)))
+            self._refresh_status()
+            self.log("Projects saved.")
+
+    def _on_dry_run_toggled(self, checked: bool):
+        self.config.dry_run = checked
+        self.config.save()
+        self._refresh_status()
+        self.log("DRY RUN is ON — pipeline only logs actions."
+                 if checked else
+                 "LIVE mode — runs will drive Photoshop/After Effects and write files.")
+
+    # ---- actions ----------------------------------------------------------
+    def on_open_notion(self):
+        p = self._active()
+        db = normalize_database_id(p.notion_database_id) if p else ""
+        if not db:
+            QMessageBox.information(
+                self, APP_NAME,
+                "No Notion database is configured. Add it in Settings first."
+            )
+            return
+        url = f"https://www.notion.so/{db}"
+        QDesktopServices.openUrl(QUrl(url))
+        self.log(f"Opening Notion database: {url}")
+
+    def on_scan(self):
+        root = self._project_root()
+        if root is None:
+            QMessageBox.information(self, APP_NAME, "Open a project first.")
+            return
+        if self._scan_worker and self._scan_worker.isRunning():
+            return
+        self.scan_action.setEnabled(False)
+        self.run_action.setEnabled(False)
+        self._scan_worker = ScanWorker(root, self.config, self)
+        self._scan_worker.message.connect(self.log)
+        self._scan_worker.finished_ok.connect(self._on_scan_done)
+        self._scan_worker.start()
+
+    def _on_scan_done(self, shots: List[Shot], notion_msg: str):
+        self.shots = shots
+        self._apply_sort()   # sorts + repopulates (Ready-for-Comp on top by default)
+        self.scan_action.setEnabled(True)
+        self.log(notion_msg)
+        queued = sum(1 for s in shots if s.state == ShotState.QUEUED)
+        done = sum(1 for s in shots if s.state == ShotState.DONE)
+        self.log(f"Scan complete: {len(shots)} shot(s), {done} done, {queued} queued.")
+
+    # ----- sorting ---------------------------------------------------------
+    def _sort_key(self, col):
+        if col == "comp":  # by compositing status, then shot number
+            return lambda s: (_COMP_SORT_RANK[s.comp_status], s.display_name.lower())
+        if col == 1:   # Assets
+            return lambda s: len(s.assets)
+        if col == 2:   # Frames
+            return lambda s: sum(len(a.frames) for a in s.assets)
+        if col == 3:   # State — Notion "Ready for Comp" first, then by state
+            return lambda s: (
+                0 if s.notion.queued else 1,     # READY FOR COMP = Done in Notion
+                _STATE_SORT_RANK[s.state],
+                s.display_name.lower(),
+            )
+        if col == 4:   # BG
+            return lambda s: ", ".join(s.notion.bgs).lower()
+        if col == 5:   # Animated
+            return lambda s: (0 if s.notion.bg_animated else 1)
+        return lambda s: s.display_name.lower()   # Shot (col 0) / default
+
+    def _apply_sort(self):
+        """Reorder self.shots per the current sort, then repopulate.
+
+        Sorting the underlying list (not just the view) keeps every row->shot
+        lookup valid. State sorts by priority so Ready-for-Comp floats to top.
+        """
+        self.shots.sort(key=self._sort_key(self._sort_col), reverse=self._sort_desc)
+        hdr = self.table.horizontalHeader()
+        if isinstance(self._sort_col, int):
+            order = Qt.DescendingOrder if self._sort_desc else Qt.AscendingOrder
+            hdr.setSortIndicator(self._sort_col, order)
+        else:
+            hdr.setSortIndicator(-1, Qt.AscendingOrder)  # comp-status: no column arrow
+        self._refresh_view()
+
+    def _on_header_clicked(self, col: int):
+        # Same column re-clicked flips direction; new column starts ascending.
+        if col == self._sort_col:
+            self._sort_desc = not self._sort_desc
+        else:
+            self._sort_col = col
+            self._sort_desc = False
+        self._sync_sort_combo()
+        self._apply_sort()
+
+    def _on_sort_combo_changed(self, index: int):
+        self._sort_col = self._sort_items[index][1]
+        self._sort_desc = False
+        self._apply_sort()
+
+    def _sync_sort_combo(self):
+        """Reflect a header-click sort in the Sort dropdown when it matches."""
+        for i, (_, key) in enumerate(self._sort_items):
+            if key == self._sort_col:
+                self.sort_combo.blockSignals(True)
+                self.sort_combo.setCurrentIndex(i)
+                self.sort_combo.blockSignals(False)
+                return
+
+    # ----- comp-status filter ---------------------------------------------
+    def _on_status_filter_changed(self, index: int):
+        self._status_filter = self._status_filter_items[index][1]
+        self._refresh_view()
+
+    def _refresh_view(self):
+        """Recompute the visible rows (apply the comp-status filter) + render."""
+        f = self._status_filter
+        self._visible = [s for s in self.shots if f is None or s.comp_status == f]
+        self._populate_table()
+
+    def _populate_table(self):
+        # Block itemChanged while we rebuild, so setCheckState doesn't fire it.
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(self._visible))
+        for row, shot in enumerate(self._visible):
+            frames = sum(len(a.frames) for a in shot.assets)
+            values = [
+                shot.display_name,
+                str(len(shot.assets)),
+                str(frames),
+                shot.state.value,
+                ", ".join(shot.notion.bgs),
+                "yes" if shot.notion.bg_animated else "",
+            ]
+            # Tint the whole row by compositing status (translucent -> readable).
+            tint = QBrush(_COMP_TINT[shot.comp_status])
+            for col, val in enumerate(values):
+                item = QTableWidgetItem(val)
+                if col == 0:
+                    item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+                    item.setCheckState(
+                        Qt.Checked if shot.base_code in self._checked else Qt.Unchecked
+                    )
+                if col == 3:
+                    item.setForeground(QBrush(QColor(_STATE_COLORS[shot.state])))
+                item.setBackground(tint)
+                self.table.setItem(row, col, item)
+        self.table.blockSignals(False)
+        self._update_checked_label()
+
+    # ----- multi-select checkboxes ----------------------------------------
+    def _on_item_changed(self, item):
+        if item.column() != 0:
+            return
+        row = item.row()
+        if not (0 <= row < len(self.shots)):
+            return
+        code = self._visible[row].base_code
+        if item.checkState() == Qt.Checked:
+            self._checked.add(code)
+        else:
+            self._checked.discard(code)
+        self._update_checked_label()
+        self._on_selection_changed()
+
+    def _checked_shots(self) -> List[Shot]:
+        return [s for s in self.shots if s.base_code in self._checked]
+
+    def _check_all(self, checked: bool):
+        # Operate on the currently visible (filtered) rows.
+        codes = {s.base_code for s in self._visible}
+        if checked:
+            self._checked |= codes
+        else:
+            self._checked -= codes
+        self._populate_table()
+        self._on_selection_changed()
+
+    def _check_queued(self):
+        self._checked |= {
+            s.base_code for s in self._visible if s.state == ShotState.QUEUED
+        }
+        self._populate_table()
+        self._on_selection_changed()
+
+    def _update_checked_label(self):
+        self.checked_label.setText(f"{len(self._checked)} checked")
+
+    def _selected_row(self) -> int:
+        rows = self.table.selectionModel().selectedRows()
+        return rows[0].row() if rows else -1
+
+    def _on_selection_changed(self):
+        has_target = bool(self._checked) or 0 <= self._selected_row() < len(self._visible)
+        self.run_action.setEnabled(has_target)
+
+    def _table_menu(self, pos):
+        row = self._selected_row()
+        if not (0 <= row < len(self._visible)):
+            return
+        shot = self._visible[row]
+        menu = QMenu(self)
+        mark = menu.addAction(
+            "Unmark needs-processing" if shot.marked_needs_processing
+            else "Mark needs-processing (this session)"
+        )
+        run = menu.addAction("Run pipeline on this shot")
+        chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
+        if chosen == mark:
+            shot.marked_needs_processing = not shot.marked_needs_processing
+            self._populate_table()
+            self.table.selectRow(row)
+        elif chosen == run:
+            self.on_run_selected()
+
+    def on_run_selected(self):
+        # Checked shots take priority; otherwise fall back to the highlighted row.
+        targets = self._checked_shots()
+        if not targets:
+            row = self._selected_row()
+            if 0 <= row < len(self._visible):
+                targets = [self._visible[row]]
+        if not targets:
+            return
+        if self._pipe_worker and self._pipe_worker.isRunning():
+            QMessageBox.information(self, APP_NAME, "A pipeline run is already in progress.")
+            return
+        root = self._project_root()
+
+        if not self.config.dry_run:
+            preview = ", ".join(s.display_name for s in targets[:6])
+            if len(targets) > 6:
+                preview += f", … (+{len(targets) - 6} more)"
+            confirm = QMessageBox.question(
+                self,
+                "Run pipeline (LIVE)",
+                f"Run the LIVE pipeline on {len(targets)} shot(s)?\n\n{preview}\n\n"
+                "This will drive Photoshop and After Effects and write files.",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if confirm != QMessageBox.Yes:
+                return
+
+        self.run_action.setEnabled(False)
+        self.scan_action.setEnabled(False)
+        self.log(f"Running pipeline on {len(targets)} shot(s)…")
+        self._pipe_worker = PipelineWorker(targets, root, self._bg_library(), self.config, self)
+        self._pipe_worker.message.connect(self.log)
+        self._pipe_worker.finished_ok.connect(self._on_pipeline_done)
+        self._pipe_worker.start()
+
+    def _on_pipeline_done(self, results):
+        self.run_action.setEnabled(True)
+        self.scan_action.setEnabled(True)
+        if not isinstance(results, list):
+            results = [results]
+        ok = 0
+        for r in results:
+            if r.error:
+                self.log(f"RESULT {r.shot}: FAILED — {r.error}")
+            elif r.skipped:
+                self.log(f"RESULT {r.shot}: skipped (already done).")
+                ok += 1
+            else:
+                ok += 1
+                self.log(f"RESULT {r.shot}: OK — {len(r.psds)} PSD(s)"
+                         + (f", aep {r.aep.name}" if r.aep else " (dry run, no .aep written)"))
+            for w in r.warnings:
+                self.log(f"    · {w}")
+        if len(results) > 1:
+            self.log(f"Batch complete: {ok}/{len(results)} ok, "
+                     f"{sum(1 for r in results if r.error)} failed.")
+        # Clear checks and refresh so newly-written .aep files flip to Done.
+        self._checked.clear()
+        if not self.config.dry_run and any(r.aep for r in results):
+            self.on_scan()
+        else:
+            self._apply_sort()

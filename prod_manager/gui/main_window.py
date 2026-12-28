@@ -1,0 +1,464 @@
+"""The production manager window.
+
+Layout mirrors the workflow: what the project looks like (shots), what the app
+proposes to do about it (plan), and what happened (log). The plan table is the
+safety mechanism -- every row is an individually approvable change, colour-
+coded by risk, and nothing is executed until Apply is pressed and confirmed.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QAction, QBrush, QColor, QFont
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QListWidget,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QToolBar,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from animprod_core.config import CoreConfig
+from animprod_core.dcc.apps import probe_all
+from animprod_core.dcc.harmony import availability as harmony_availability
+from animprod_core.fsops import undo_journal
+from animprod_core.plan import (
+    KIND_NOTION_SET,
+    RISK_CAUTION,
+    RISK_DESTRUCTIVE,
+    RISK_SAFE,
+    Plan,
+)
+
+from ..service import ProdManager
+from .settings_dialog import SettingsDialog
+from .workers import WorkerRunner
+
+RISK_COLOURS = {
+    RISK_SAFE: QColor("#1b5e20"),
+    RISK_CAUTION: QColor("#8a5300"),
+    RISK_DESTRUCTIVE: QColor("#8e1616"),
+}
+EVIDENCE_COLOURS = {"delivered": QColor("#1b5e20"), "started": QColor("#8a5300")}
+
+
+class LogBridge(QObject):
+    """Marshals log lines from worker threads onto the UI thread."""
+
+    message = Signal(str)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, config: Optional[CoreConfig] = None):
+        super().__init__()
+        self.setWindowTitle("Lizards Production Manager")
+        self.resize(1280, 860)
+
+        self.bridge = LogBridge()
+        self.bridge.message.connect(self._append_log)
+        self.manager = ProdManager(config=config, log=self.bridge.message.emit)
+        self.runner = WorkerRunner()
+        self.plan: Optional[Plan] = None
+
+        self._build_toolbar()
+        self._build_body()
+        self._update_project_label()
+        self._log("Ready. Open a project and press Refresh.")
+        if not self.manager.config.has_notion_token():
+            self._log("No Notion token set -- Settings... to add one.")
+
+    # ----- construction ---------------------------------------------------
+    def _build_toolbar(self) -> None:
+        bar = QToolBar("Main")
+        bar.setMovable(False)
+        self.addToolBar(bar)
+
+        open_action = QAction("Open Project...", self)
+        open_action.triggered.connect(self.choose_project)
+        bar.addAction(open_action)
+
+        self.refresh_action = QAction("Refresh", self)
+        self.refresh_action.triggered.connect(self.refresh)
+        bar.addAction(self.refresh_action)
+
+        settings_action = QAction("Settings...", self)
+        settings_action.triggered.connect(self.open_settings)
+        bar.addAction(settings_action)
+
+        apps_action = QAction("Applications...", self)
+        apps_action.triggered.connect(self.show_apps)
+        bar.addAction(apps_action)
+
+        bar.addSeparator()
+        self.project_label = QLabel("")
+        bar.addWidget(self.project_label)
+
+    def _build_body(self) -> None:
+        splitter = QSplitter(Qt.Vertical)
+
+        # --- shots ---------------------------------------------------------
+        self.shot_table = QTableWidget(0, 0)
+        self.shot_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.shot_table.setSelectionMode(QTableWidget.ExtendedSelection)
+        self.shot_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.shot_table.setAlternatingRowColors(True)
+        self.shot_table.horizontalHeader().setStretchLastSection(True)
+        splitter.addWidget(self._wrap("Shots -- tracker status / files on disk", self.shot_table))
+
+        # --- plan ----------------------------------------------------------
+        plan_widget = QWidget()
+        plan_layout = QVBoxLayout(plan_widget)
+        plan_layout.setContentsMargins(0, 0, 0, 0)
+
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Plan:"))
+        for label, phase in (("Create folders", "create"),
+                             ("Organise files", "organise"),
+                             ("Update Notion", "update"),
+                             ("Everything", "all")):
+            button = QPushButton(label)
+            button.clicked.connect(lambda _=False, p=phase: self.build_plan(p))
+            controls.addWidget(button)
+        controls.addSpacing(16)
+        self.limit_box = QCheckBox("only selected shots")
+        self.rename_box = QCheckBox("propose renames")
+        self.rename_box.setChecked(True)
+        self.seed_box = QCheckBox("seed templates")
+        for box in (self.limit_box, self.rename_box, self.seed_box):
+            controls.addWidget(box)
+        controls.addStretch(1)
+        plan_layout.addLayout(controls)
+
+        self.tabs = QTabWidget()
+        self.action_tree = QTreeWidget()
+        self.action_tree.setHeaderLabels(["Apply", "Shot", "Action", "Why"])
+        self.action_tree.setRootIsDecorated(False)
+        self.action_tree.setAlternatingRowColors(True)
+        header = self.action_tree.header()
+        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.Stretch)
+        self.tabs.addTab(self.action_tree, "Proposed actions")
+
+        self.notes_list = QListWidget()
+        self.tabs.addTab(self.notes_list, "For review")
+        self.warnings_list = QListWidget()
+        self.tabs.addTab(self.warnings_list, "Warnings")
+        plan_layout.addWidget(self.tabs)
+
+        buttons = QHBoxLayout()
+        for label, handler in (("Select all", lambda: self._set_all(True)),
+                               ("Select none", lambda: self._set_all(False)),
+                               ("Safe only", self._select_safe_only)):
+            button = QPushButton(label)
+            button.clicked.connect(handler)
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        self.undo_button = QPushButton("Undo last run")
+        self.undo_button.clicked.connect(self.undo_last)
+        buttons.addWidget(self.undo_button)
+        self.apply_button = QPushButton("Apply selected...")
+        font = QFont()
+        font.setBold(True)
+        self.apply_button.setFont(font)
+        self.apply_button.clicked.connect(self.apply_plan)
+        self.apply_button.setEnabled(False)
+        buttons.addWidget(self.apply_button)
+        plan_layout.addLayout(buttons)
+
+        splitter.addWidget(self._wrap("Proposed changes -- nothing happens until you apply", plan_widget))
+
+        # --- log -----------------------------------------------------------
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(5000)
+        splitter.addWidget(self._wrap("Log", self.log_view))
+
+        splitter.setSizes([320, 380, 160])
+        self.setCentralWidget(splitter)
+
+    @staticmethod
+    def _wrap(title: str, widget: QWidget) -> QWidget:
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(8, 6, 8, 6)
+        label = QLabel(title)
+        font = QFont()
+        font.setBold(True)
+        label.setFont(font)
+        layout.addWidget(label)
+        layout.addWidget(widget)
+        return container
+
+    # ----- helpers --------------------------------------------------------
+    def _log(self, message: str) -> None:
+        self.bridge.message.emit(message)
+
+    def _append_log(self, message: str) -> None:
+        self.log_view.appendPlainText(message)
+
+    def _update_project_label(self) -> None:
+        root = self.manager.config.project_root or "(no project selected)"
+        self.project_label.setText(f"   {root}")
+
+    def _busy(self, busy: bool) -> None:
+        self.refresh_action.setEnabled(not busy)
+        self.apply_button.setEnabled(not busy and bool(self.plan and self.plan.actions))
+
+    def selected_codes(self) -> Optional[List[str]]:
+        if not self.limit_box.isChecked():
+            return None
+        rows = {index.row() for index in self.shot_table.selectedIndexes()}
+        codes = [self.shot_table.item(row, 0).text() for row in sorted(rows)]
+        return codes or None
+
+    # ----- actions --------------------------------------------------------
+    def choose_project(self) -> None:
+        start = self.manager.config.project_root or str(Path.home())
+        chosen = QFileDialog.getExistingDirectory(self, "Select the production root", start)
+        if not chosen:
+            return
+        self.manager.config.project_root = chosen
+        self.manager.config.save()
+        self._update_project_label()
+        self.refresh()
+
+    def open_settings(self) -> None:
+        dialog = SettingsDialog(self.manager.config, self.manager.profile, self)
+        if dialog.exec():
+            dialog.apply_to_config()
+            self.manager.reset_client()
+            self._update_project_label()
+            self._log("Settings saved.")
+
+    def show_apps(self) -> None:
+        lines = [info.describe() for info in probe_all()]
+        lines.append("")
+        lines.append(harmony_availability().message)
+        QMessageBox.information(self, "Creative applications", "\n".join(lines))
+
+    def refresh(self) -> None:
+        if not self.manager.config.project_root:
+            self.choose_project()
+            return
+        self._busy(True)
+        self._log("")
+        self.runner.start(
+            self.manager.refresh,
+            on_done=self._on_refreshed,
+            on_error=self._on_error,
+        )
+
+    def _on_refreshed(self, _states) -> None:
+        self._populate_shots()
+        self._busy(False)
+        if self.manager.notion_error:
+            self._log(f"Notion: {self.manager.notion_error}")
+
+    def _on_error(self, message: str) -> None:
+        self._busy(False)
+        self._log(f"ERROR: {message}")
+        QMessageBox.critical(self, "Error", message)
+
+    def _populate_shots(self) -> None:
+        stages = self.manager.profile.derivable_stages()
+        headers = ["Shot", "Where", "Tracker"] + [s.label for s in stages]
+        table = self.shot_table
+        table.clear()
+        table.setColumnCount(len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        states = self.manager.states
+        table.setRowCount(len(states))
+
+        for row, code in enumerate(sorted(states)):
+            state = states[code]
+            table.setItem(row, 0, QTableWidgetItem(code))
+            table.setItem(row, 1, QTableWidgetItem(state.origin))
+            titles = ", ".join(r.title for r in state.rows) or "-"
+            table.setItem(row, 2, QTableWidgetItem(titles))
+            for offset, stage in enumerate(stages):
+                stage_state = state.stage(stage.key)
+                value = (stage_state.notion_value or "-") if stage_state else "-"
+                files = len(stage_state.files) if stage_state else 0
+                item = QTableWidgetItem(f"{value} / {files}")
+                colour = EVIDENCE_COLOURS.get(stage_state.evidence if stage_state else "")
+                if colour:
+                    item.setForeground(QBrush(colour))
+                item.setToolTip(
+                    f"{stage.notion_prop}: {value}\n{stage.folder}/: {files} file(s)"
+                )
+                table.setItem(row, 3 + offset, item)
+        table.resizeColumnsToContents()
+
+    def build_plan(self, phase: str) -> None:
+        if not self.manager.states:
+            self._log("Nothing scanned yet -- refreshing first.")
+            self.refresh()
+            return
+        only = self.selected_codes()
+        seed = self.seed_box.isChecked()
+        rename = self.rename_box.isChecked()
+
+        def job():
+            if phase == "create":
+                return self.manager.plan_create(seed_templates=seed, only=only)
+            if phase == "organise":
+                return self.manager.plan_organise(rename=rename, only=only)
+            if phase == "update":
+                return self.manager.plan_update(only=only)
+            return self.manager.plan_all(seed_templates=seed, rename=rename, only=only)
+
+        self._busy(True)
+        self._log(f"Building '{phase}' plan...")
+        self.runner.start(job, on_done=self._on_planned, on_error=self._on_error)
+
+    def _on_planned(self, plan: Plan) -> None:
+        self.plan = plan
+        self._populate_plan()
+        self._busy(False)
+        self._log(
+            f"Plan ready: {len(plan.actions)} proposed action(s), "
+            f"{len(plan.notes)} for review, {len(plan.warnings)} warning(s). "
+            "Nothing has changed."
+        )
+
+    def _populate_plan(self) -> None:
+        tree = self.action_tree
+        tree.clear()
+        self.notes_list.clear()
+        self.warnings_list.clear()
+        if self.plan is None:
+            return
+
+        for action in self.plan.sorted_for_review():
+            item = QTreeWidgetItem([
+                "", action.shot or "-", action.summary, action.reason
+            ])
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(0, Qt.Checked if action.selected else Qt.Unchecked)
+            colour = RISK_COLOURS.get(action.risk)
+            if colour:
+                item.setForeground(2, QBrush(colour))
+            tooltip = action.detail or action.summary
+            item.setToolTip(2, f"{tooltip}\n\nkind: {action.kind}  risk: {action.risk}")
+            item.setData(0, Qt.UserRole, action)
+            tree.addTopLevelItem(item)
+
+        for note in self.plan.notes:
+            self.notes_list.addItem(note)
+        for warning in self.plan.warnings:
+            self.warnings_list.addItem(warning)
+
+        self.tabs.setTabText(0, f"Proposed actions ({len(self.plan.actions)})")
+        self.tabs.setTabText(1, f"For review ({len(self.plan.notes)})")
+        self.tabs.setTabText(2, f"Warnings ({len(self.plan.warnings)})")
+        self.apply_button.setEnabled(bool(self.plan.actions))
+
+    def _iter_items(self):
+        for index in range(self.action_tree.topLevelItemCount()):
+            item = self.action_tree.topLevelItem(index)
+            yield item, item.data(0, Qt.UserRole)
+
+    def _set_all(self, checked: bool) -> None:
+        for item, _action in self._iter_items():
+            item.setCheckState(0, Qt.Checked if checked else Qt.Unchecked)
+
+    def _select_safe_only(self) -> None:
+        for item, action in self._iter_items():
+            item.setCheckState(0, Qt.Checked if action.risk == RISK_SAFE else Qt.Unchecked)
+
+    def _sync_selection(self) -> None:
+        for item, action in self._iter_items():
+            action.selected = item.checkState(0) == Qt.Checked
+
+    def apply_plan(self) -> None:
+        if self.plan is None:
+            return
+        self._sync_selection()
+        chosen = self.plan.selected_actions
+        if not chosen:
+            QMessageBox.information(self, "Apply", "Nothing is ticked.")
+            return
+
+        counts: Dict[str, int] = {}
+        for action in chosen:
+            counts[action.kind] = counts.get(action.kind, 0) + 1
+        notion_writes = [a for a in chosen if a.kind == KIND_NOTION_SET]
+        risky = [a for a in chosen if a.risk != RISK_SAFE]
+
+        lines = [f"About to apply {len(chosen)} action(s):", ""]
+        lines += [f"  {kind}: {count}" for kind, count in sorted(counts.items())]
+        if notion_writes:
+            lines += ["", f"{len(notion_writes)} of these WRITE TO YOUR NOTION TRACKER:"]
+            lines += [f"  {a.summary}" for a in notion_writes[:8]]
+            if len(notion_writes) > 8:
+                lines.append(f"  ... and {len(notion_writes) - 8} more")
+        if risky:
+            lines += ["", f"{len(risky)} move/rename/write existing state."]
+        lines += ["", "File actions are journalled and can be undone.",
+                  "Notion writes cannot be undone automatically."]
+
+        confirm = QMessageBox(self)
+        confirm.setWindowTitle("Apply changes")
+        confirm.setIcon(QMessageBox.Warning)
+        confirm.setText("\n".join(lines))
+        confirm.setStandardButtons(QMessageBox.Cancel | QMessageBox.Ok)
+        confirm.setDefaultButton(QMessageBox.Cancel)
+        if confirm.exec() != QMessageBox.Ok:
+            self._log("Apply cancelled.")
+            return
+
+        self._busy(True)
+        self._log(f"Applying {len(chosen)} action(s)...")
+        self.runner.start(
+            lambda: self.manager.apply(self.plan, dry_run=False),
+            on_done=self._on_applied,
+            on_error=self._on_error,
+        )
+
+    def _on_applied(self, report) -> None:
+        self._log(f"Applied {report.applied}, failed {report.failed}.")
+        if report.journal_path:
+            self._log(f"Journal: {report.journal_path}")
+        self._busy(False)
+        self._populate_plan()
+        self._log("Re-scanning to pick up the changes...")
+        self.refresh()
+
+    def undo_last(self) -> None:
+        journal_dir = self.manager.config.journal_dir()
+        journals = sorted(journal_dir.glob("journal-*.jsonl")) if journal_dir.is_dir() else []
+        if not journals:
+            QMessageBox.information(self, "Undo", "No applied runs to undo.")
+            return
+        latest = journals[-1]
+        if QMessageBox.question(
+            self, "Undo",
+            f"Reverse every file action from:\n{latest.name}?\n\n"
+            "Notion writes are not reversed.",
+        ) != QMessageBox.Yes:
+            return
+        self._busy(True)
+        self.runner.start(
+            lambda: undo_journal(latest, log=self.bridge.message.emit),
+            on_done=lambda count: (self._log(f"Undone {count} action(s)."), self.refresh()),
+            on_error=self._on_error,
+        )

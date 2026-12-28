@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+config.json
+prod_manager.json
+.DS_Store
+
+# runtime / local
+*.log
+launch.log
+Lizards_Automation.zip

@@ -1,0 +1,34 @@
+#!/bin/bash
+# Launcher for the Production Manager .app (portable -- resolves its own path).
+#
+# This project lives under ~/Desktop, which macOS privacy-protects (TCC). An
+# unsigned app launched from Finder is denied read access there ("Operation
+# not permitted") unless it has been granted Full Disk Access -- and it fails
+# SILENTLY, which is the thing that wastes an afternoon. So the launcher tries
+# three routes and explains itself if all three fail.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# .app/Contents/MacOS -> up 3 dirs is the folder containing the .app
+APP_DIR="$(cd "$HERE/../../.." && pwd)"
+
+# 1) Direct launch. Works once Full Disk Access is granted to this app.
+if ( cd "$APP_DIR" && ./run_prod_manager.sh ) >> "$APP_DIR/launch.log" 2>&1; then
+    exit 0
+fi
+
+# 2) Blocked by Desktop privacy protection: ask Terminal (which already holds
+#    that grant) to run it. `open` from inside a blocked app is blocked too --
+#    the Apple event is what works. First use shows a one-time
+#    "control Terminal" prompt.
+if osascript \
+    -e "tell application \"Terminal\" to do script \"cd '$APP_DIR' && ./run_prod_manager.sh\"" \
+    -e 'tell application "Terminal" to activate' >/dev/null 2>&1; then
+    exit 0
+fi
+
+# 3) Last resort: explain. This dialog needs no file access.
+osascript -e 'display dialog "Production Manager cannot read its files — macOS is blocking this app from the Desktop folder (privacy protection).
+
+Easiest fix: open it with “Launch Production Manager.command”.
+
+To make this icon work: System Settings › Privacy & Security › Full Disk Access › add Production Manager, then reopen." buttons {"OK"} default button 1 with title "Production Manager" with icon caution' >/dev/null 2>&1
+exit 1

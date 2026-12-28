@@ -1,0 +1,10 @@
+{
+  "app_id": "prod_manager",
+  "profile_name": "Lizards",
+  "project_root": "/Users/you/Desktop/PROJECTS/02_LIZARDS",
+  "notion_token": "secret_paste_your_internal_integration_token_here",
+  "notion_database_id": "3b3f4e0aab348034a6b7d4fee366882e",
+  "dry_run": true,
+  "notion_write_allowlist": ["LAYOUT", "ROUGH", "CLEAN", "PAINT", "AE_COMP", "BG_ROUGH"],
+  "extra": {}
+}

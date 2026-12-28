@@ -1,0 +1,105 @@
+"""Locating and launching the DCC applications on this machine.
+
+Kept separate from the scripting bridges so the app can tell the user exactly
+what it found -- "Harmony is not installed, so those actions are unavailable"
+is far more useful than a failure halfway through a run.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List, Optional
+
+APPLICATIONS = Path("/Applications")
+
+
+@dataclass
+class AppInfo:
+    key: str
+    name: str
+    path: Optional[Path] = None
+    executable: Optional[Path] = None
+
+    @property
+    def installed(self) -> bool:
+        return self.path is not None
+
+    def describe(self) -> str:
+        return f"{self.name}: {'found at ' + str(self.path) if self.installed else 'NOT INSTALLED'}"
+
+
+def _bundle_executable(bundle: Path) -> Optional[Path]:
+    macos = bundle / "Contents" / "MacOS"
+    if not macos.is_dir():
+        return None
+    executables = [p for p in macos.iterdir() if p.is_file() and p.stat().st_mode & 0o111]
+    return executables[0] if executables else None
+
+
+def find_app(*name_fragments: str) -> Optional[Path]:
+    """Newest /Applications bundle whose name contains every fragment.
+
+    Matches ``.app`` bundles both directly in /Applications and one level down
+    (Adobe and Toon Boom both nest their bundles inside a versioned folder).
+    A folder that merely *looks* like an install but holds no bundle -- a
+    leftover after an uninstall -- is correctly reported as missing.
+    """
+    fragments = [f.lower() for f in name_fragments]
+    candidates: List[Path] = []
+    try:
+        entries = sorted(APPLICATIONS.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if entry.suffix == ".app":
+            if all(f in entry.name.lower() for f in fragments):
+                candidates.append(entry)
+        elif entry.is_dir():
+            if not all(f in entry.name.lower() for f in fragments):
+                continue
+            try:
+                candidates.extend(p for p in entry.iterdir() if p.suffix == ".app")
+            except OSError:
+                continue
+    if not candidates:
+        return None
+    # Prefer the plainest name: "Adobe After Effects 2026" over "... Render
+    # Engine 2026". Among equally plain names the last one sorts newest
+    # (Photoshop 2024/2025/2026).
+    shortest = min(len(c.stem) for c in candidates)
+    return sorted(c for c in candidates if len(c.stem) == shortest)[-1]
+
+
+def probe(key: str, *fragments: str) -> AppInfo:
+    bundle = find_app(*fragments)
+    return AppInfo(
+        key=key,
+        name=bundle.stem if bundle else " ".join(fragments).title(),
+        path=bundle,
+        executable=_bundle_executable(bundle) if bundle else None,
+    )
+
+
+def probe_all() -> List[AppInfo]:
+    """What this machine can actually be automated against."""
+    return [
+        probe("photoshop", "photoshop"),
+        probe("aftereffects", "after effects"),
+        probe("illustrator", "illustrator"),
+        probe("premiere", "premiere"),
+        probe("animate", "animate"),
+        probe("tvpaint", "tvpaint"),
+        probe("harmony", "harmony"),
+    ]
+
+
+def open_in_app(file_path: Path, app_name: str) -> str:
+    """Hand a file to an application (no scripting, just open it)."""
+    result = subprocess.run(
+        ["open", "-a", app_name, str(file_path)], capture_output=True, text=True
+    )
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout).strip())
+    return f"opened {file_path.name} in {app_name}"
