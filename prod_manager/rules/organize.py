@@ -63,6 +63,7 @@ def canonical_name(
 
 
 def _stage_key_for_folder(profile: ProductionProfile, folder: str) -> str:
+    """Return the stage key for *folder*, or ``""`` if none maps to it."""
     stages = profile.stages_for_folder(folder)
     return stages[0].key if stages else ""
 
@@ -86,9 +87,11 @@ class _Claims:
     """Destination paths already spoken for by earlier actions in this plan."""
 
     def __init__(self) -> None:
+        """Start with no paths claimed."""
         self._taken: Set[str] = set()
 
     def free(self, dest: Path) -> Path:
+        """Return a free path near *dest*, versioning the name if needed, and claim it."""
         candidate = dest
         n = 1
         while str(candidate) in self._taken or candidate.exists():
@@ -98,6 +101,7 @@ class _Claims:
         return candidate
 
     def is_free(self, dest: Path) -> bool:
+        """Whether *dest* is neither already claimed nor present on disk."""
         return str(dest) not in self._taken and not dest.exists()
 
 
@@ -107,6 +111,24 @@ def plan_organize(
     rename: bool = True,
     only_codes: Optional[List[str]] = None,
 ) -> Plan:
+    """Propose moves/renames that tidy each shot's files into the right folders.
+
+    Parameters
+    ----------
+    scan : ProjectScan
+        The scanned project to organise.
+    profile : ProductionProfile
+        Supplies the folder routes and naming rules.
+    rename : bool, optional
+        Include rename-to-convention proposals as well as moves.
+    only_codes : list of str, optional
+        Limit the plan to these shot codes.
+
+    Returns
+    -------
+    Plan
+        The proposed move/rename actions plus review notes.
+    """
     plan = Plan()
     claims = _Claims()
     codes = sorted(scan.shots) if only_codes is None else sorted(only_codes)
@@ -161,6 +183,7 @@ def _plan_folder(
     profile: ProductionProfile,
     rename: bool,
 ) -> None:
+    """Propose fixes for one folder: route stray files and rename off-convention ones."""
     stage_key = _stage_key_for_folder(profile, folder_name)
 
     for entry in inventory.files:

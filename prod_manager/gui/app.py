@@ -20,6 +20,18 @@ ICON_CANDIDATES = ("../appicon.png", "../../lizard_icon.png")
 
 
 def run(argv: Optional[List[str]] = None) -> int:
+    """Launch the Production Manager window and run the Qt event loop.
+
+    Parameters
+    ----------
+    argv : list of str, optional
+        Extra Qt arguments to forward to ``QApplication``.
+
+    Returns
+    -------
+    int
+        The Qt application's exit code.
+    """
     app = QApplication(sys.argv[:1] + list(argv or []))
     app.setApplicationName("Lizards Production Manager")
 

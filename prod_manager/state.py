@@ -24,6 +24,8 @@ EV_DELIVERED = "delivered"  # the stage's deliverable exists
 
 @dataclass
 class StageState:
+    """A stage's status for one shot: evidence on disk vs. the tracker value."""
+
     stage: Stage
     evidence: str = EV_NONE
     files: List[Path] = field(default_factory=list)
@@ -31,6 +33,7 @@ class StageState:
 
     @property
     def has_files(self) -> bool:
+        """Whether any files were found for this stage."""
         return bool(self.files)
 
 
@@ -52,6 +55,7 @@ class ShotState:
 
     @property
     def row(self) -> Optional[NotionRow]:
+        """The primary tracker row (unlettered if present, else the first)."""
         if not self.rows:
             return None
         unlettered = next((r for r in self.rows if not r.asset_letter), None)
@@ -59,34 +63,42 @@ class ShotState:
 
     @property
     def sub_shots(self) -> List[str]:
+        """Asset letters of the lettered sub-shots in the tracker."""
         return [r.asset_letter for r in self.rows if r.asset_letter]
 
     @property
     def on_disk(self) -> bool:
+        """Whether this shot has a folder on disk."""
         return self.disk is not None
 
     @property
     def in_notion(self) -> bool:
+        """Whether this shot appears in the tracker."""
         return bool(self.rows)
 
     @property
     def path(self) -> Optional[Path]:
+        """The shot's folder path, or ``None`` if it is tracker-only."""
         return self.disk.path if self.disk else None
 
     @property
     def origin(self) -> str:
+        """Where the shot is known: ``"both"``, ``"disk only"`` or ``"notion only"``."""
         if self.on_disk and self.in_notion:
             return "both"
         return "disk only" if self.on_disk else "notion only"
 
     def stage(self, key: str) -> Optional[StageState]:
+        """Return the :class:`StageState` for stage *key*, or ``None``."""
         return self.stages.get(key)
 
     def notion_value(self, prop: str) -> Optional[str]:
+        """The primary row's value for tracker property *prop*, or ``None``."""
         return self.row.get(prop) if self.row else None
 
 
 def _evidence_level(stage: Stage, files: List[Path]) -> str:
+    """Classify a stage as none/started/delivered from the files found."""
     if not files:
         return EV_NONE
     # A stage whose deliverable is a single project file (an .aep comp, a
