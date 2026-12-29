@@ -27,7 +27,10 @@ from ..notion import NotionClient, NotionError, normalize_database_id
 
 
 class ManageProjectsDialog(QDialog):
+    """Dialog to add, edit, remove and select projects (committed on Save)."""
+
     def __init__(self, projects: List[Project], active_name: str, parent=None):
+        """Build the dialog working on copies of *projects*, selecting *active_name*."""
         super().__init__(parent)
         self.setWindowTitle("Manage Projects")
         self.setMinimumSize(760, 460)
@@ -70,6 +73,7 @@ class ManageProjectsDialog(QDialog):
 
     # ----- editor construction --------------------------------------------
     def _build_editor(self) -> QWidget:
+        """Build and return the right-hand editor pane for one project."""
         w = QWidget()
         outer = QVBoxLayout(w)
         form = QFormLayout()
@@ -137,6 +141,7 @@ class ManageProjectsDialog(QDialog):
         return w
 
     def _path_row(self, browse_slot):
+        """Return a ``(line edit, row widget)`` pair with a Browse… button."""
         edit = QLineEdit()
         btn = QPushButton("Browse…")
         btn.clicked.connect(lambda: browse_slot(edit))
@@ -150,11 +155,13 @@ class ManageProjectsDialog(QDialog):
 
     # ----- browse helpers --------------------------------------------------
     def _browse_dir(self, edit: QLineEdit):
+        """Pick a folder and put it in *edit*."""
         path = QFileDialog.getExistingDirectory(self, "Select folder", edit.text() or "")
         if path:
             edit.setText(path)
 
     def _browse_aep(self, edit: QLineEdit):
+        """Pick an ``.aep`` template file and put it in *edit*."""
         path, _ = QFileDialog.getOpenFileName(
             self, "Select AE template", edit.text() or "", "After Effects Project (*.aep)"
         )
@@ -163,6 +170,7 @@ class ManageProjectsDialog(QDialog):
 
     # ----- list <-> form ---------------------------------------------------
     def _reload_list(self, select_name: str = ""):
+        """Rebuild the project list widget and select *select_name* (or the first)."""
         self.list.blockSignals(True)
         self.list.clear()
         for p in self._projects:
@@ -180,11 +188,13 @@ class ManageProjectsDialog(QDialog):
             self._load_form(None)
 
     def _on_row_changed(self, row: int):
+        """Flush the previous selection's edits, then load the newly selected one."""
         self._flush_form()          # save edits of the previously selected one
         self._current = row
         self._load_form(self._projects[row] if 0 <= row < len(self._projects) else None)
 
     def _load_form(self, p):
+        """Populate the editor from project *p* (or clear/disable it if ``None``)."""
         enabled = p is not None
         self.editor.setEnabled(enabled)
         self.test_label.setText("")
@@ -205,6 +215,7 @@ class ManageProjectsDialog(QDialog):
         self.cb_ae.setChecked(p.ae_assembly_enabled)
 
     def _flush_form(self):
+        """Write the editor fields back onto the currently selected project."""
         if not (0 <= self._current < len(self._projects)):
             return
         p = self._projects[self._current]
@@ -228,6 +239,7 @@ class ManageProjectsDialog(QDialog):
 
     # ----- actions ---------------------------------------------------------
     def _add_project(self):
+        """Append a new project with a unique default name and select it."""
         self._flush_form()
         base, name, n = "New Project", "New Project", 2
         existing = {p.name for p in self._projects}
@@ -238,6 +250,7 @@ class ManageProjectsDialog(QDialog):
         self._reload_list(select_name=name)
 
     def _remove_project(self):
+        """Delete the selected project entry (does not touch files on disk)."""
         if not (0 <= self._current < len(self._projects)):
             return
         del self._projects[self._current]
@@ -245,6 +258,7 @@ class ManageProjectsDialog(QDialog):
         self._reload_list()
 
     def _test_notion(self):
+        """Test the entered Notion credentials and show the result inline."""
         token = self.token_edit.text().strip()
         db = self.db_edit.text().strip()
         try:
@@ -256,6 +270,7 @@ class ManageProjectsDialog(QDialog):
             self.test_label.setText("✗ " + str(e))
 
     def _on_save(self):
+        """Flush edits, drop empty/duplicate entries, and accept the dialog."""
         self._flush_form()
         # Drop unnamed dupes / empties defensively.
         seen, cleaned = set(), []
@@ -268,8 +283,10 @@ class ManageProjectsDialog(QDialog):
 
     # ----- result ----------------------------------------------------------
     def result_projects(self) -> List[Project]:
+        """Return the edited list of projects (after Save)."""
         return self._projects
 
     def selected_name(self) -> str:
+        """Return the name of the currently selected project."""
         item = self.list.currentItem()
         return item.text() if item else (self._projects[0].name if self._projects else "")

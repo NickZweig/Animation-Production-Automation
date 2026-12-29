@@ -83,6 +83,7 @@ class _FakeRow:
     """Minimal stand-in for a Notion tracker row."""
 
     def __init__(self, title: str, values: dict) -> None:
+        """Store the row's title and its property values."""
         self.title = title
         self.page_id = "page-" + title
         self.asset_letter = None

@@ -49,7 +49,7 @@ def plan_sync(
         The joined disk/tracker state per shot code.
     profile : ProductionProfile
         Supplies the derivable stages and status vocabulary.
-    client : NotionClient, optional
+    client : animprod_core.notion.NotionClient, optional
         Used to validate option values before proposing a write.
     only_codes : list of str, optional
         Limit the plan to these shot codes.

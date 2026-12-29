@@ -74,7 +74,10 @@ _STATE_SORT_RANK = {
 
 
 class MainWindow(QMainWindow):
+    """The Lizards Automation main window: shots table, controls and log."""
+
     def __init__(self):
+        """Build the window, restore the active project, and report readiness."""
         super().__init__()
         self.config = AppConfig.load()
         self.shots: List[Shot] = []
@@ -125,11 +128,13 @@ class MainWindow(QMainWindow):
 
     # ---- construction -----------------------------------------------------
     def _build_toolbar(self):
+        """Build the top toolbar: project picker, scan/run and the action buttons."""
         tb = QToolBar("Main")
         tb.setMovable(False)
         self.addToolBar(tb)
 
         def add(text, slot, tooltip=""):
+            """Create a toolbar QAction wired to *slot*, with an optional tooltip."""
             act = QAction(text, self)
             act.triggered.connect(slot)
             if tooltip:
@@ -169,6 +174,7 @@ class MainWindow(QMainWindow):
         tb.addAction(self.dry_run_action)
 
     def _build_central(self):
+        """Build the central area: the shots table/filter controls and log view."""
         splitter = QSplitter(Qt.Horizontal)
 
         # Left: tabs — Shots table + filesystem browser.
@@ -283,19 +289,23 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(splitter)
 
     def _build_statusbar(self):
+        """Create the bottom status bar label."""
         self.status_label = QLabel("")
         self.statusBar().addWidget(self.status_label)
 
     # ---- helpers ----------------------------------------------------------
     def log(self, text: str):
+        """Append timestamped line(s) of *text* to the log view."""
         stamp = datetime.now().strftime("%H:%M:%S")
         for line in str(text).splitlines() or [""]:
             self.log_view.appendPlainText(f"{stamp}  {line}")
 
     def _active(self):
+        """Return the active project (or ``None``)."""
         return self.config.active()
 
     def _refresh_status(self):
+        """Update the status bar with the active project's paths and mode."""
         p = self._active()
         name = p.name if p else "(no project)"
         proj = (p.project_path if p and p.project_path else "(no path)")
@@ -316,15 +326,18 @@ class MainWindow(QMainWindow):
         )
 
     def _project_root(self) -> Optional[Path]:
+        """The active project's root path, or ``None`` if unset."""
         p = self._active()
         return Path(p.project_path) if p and p.project_path else None
 
     def _bg_library(self) -> Optional[Path]:
+        """The active project's BG library path, or ``None`` if unset."""
         p = self._active()
         return Path(p.bg_library_path) if p and p.bg_library_path else None
 
     # ---- projects ---------------------------------------------------------
     def _rebuild_projects_combo(self):
+        """Repopulate the project dropdown and select the active project."""
         self.project_combo.blockSignals(True)
         self.project_combo.clear()
         for p in self.config.projects:
@@ -335,6 +348,7 @@ class MainWindow(QMainWindow):
         self.project_combo.blockSignals(False)
 
     def _on_project_selected(self, index: int):
+        """Switch the active project to the one at *index* and reset the view."""
         if index < 0 or index >= len(self.config.projects):
             return
         name = self.project_combo.itemText(index)
@@ -350,6 +364,7 @@ class MainWindow(QMainWindow):
         self.log(f"Switched to project: {name}")
 
     def on_manage_projects(self):
+        """Open the Manage Projects dialog and apply any saved changes."""
         active = self._active()
         dlg = ManageProjectsDialog(
             self.config.projects, active.name if active else "", self
@@ -366,6 +381,7 @@ class MainWindow(QMainWindow):
             self.log("Projects saved.")
 
     def _on_dry_run_toggled(self, checked: bool):
+        """Persist the dry-run toggle and reflect it in the status bar/log."""
         self.config.dry_run = checked
         self.config.save()
         self._refresh_status()
@@ -375,6 +391,7 @@ class MainWindow(QMainWindow):
 
     # ---- actions ----------------------------------------------------------
     def on_open_notion(self):
+        """Open the active project's Notion tracker in the default browser."""
         p = self._active()
         db = normalize_database_id(p.notion_database_id) if p else ""
         if not db:
@@ -419,6 +436,7 @@ class MainWindow(QMainWindow):
             )
 
     def on_scan(self):
+        """Start a background scan of the active project (and Notion)."""
         root = self._project_root()
         if root is None:
             QMessageBox.information(self, APP_NAME, "Open a project first.")
@@ -433,6 +451,7 @@ class MainWindow(QMainWindow):
         self._scan_worker.start()
 
     def _on_scan_done(self, shots: List[Shot], notion_msg: str):
+        """Slot: store scanned shots, sort/render them and log a summary."""
         self.shots = shots
         self._apply_sort()   # sorts + repopulates (Ready-for-Comp on top by default)
         self.scan_action.setEnabled(True)
@@ -443,6 +462,7 @@ class MainWindow(QMainWindow):
 
     # ----- sorting ---------------------------------------------------------
     def _sort_key(self, col):
+        """Return a sort-key function for column *col* (int) or ``"comp"``."""
         if col == "comp":  # by compositing status, then shot number
             return lambda s: (_COMP_SORT_RANK[s.comp_status], s.display_name.lower())
         if col == 1:   # Assets
@@ -477,6 +497,7 @@ class MainWindow(QMainWindow):
         self._refresh_view()
 
     def _on_header_clicked(self, col: int):
+        """Sort by the clicked column, flipping direction on a repeat click."""
         # Same column re-clicked flips direction; new column starts ascending.
         if col == self._sort_col:
             self._sort_desc = not self._sort_desc
@@ -487,6 +508,7 @@ class MainWindow(QMainWindow):
         self._apply_sort()
 
     def _on_sort_combo_changed(self, index: int):
+        """Apply the sort chosen in the Sort dropdown."""
         self._sort_col = self._sort_items[index][1]
         self._sort_desc = False
         self._apply_sort()
@@ -502,6 +524,7 @@ class MainWindow(QMainWindow):
 
     # ----- comp-status filter ---------------------------------------------
     def _on_status_filter_changed(self, index: int):
+        """Apply the comp-status filter chosen in the dropdown."""
         self._status_filter = self._status_filter_items[index][1]
         self._refresh_view()
 
@@ -512,6 +535,7 @@ class MainWindow(QMainWindow):
         self._populate_table()
 
     def _populate_table(self):
+        """Render the visible shots into the table, tinted by comp status."""
         # Block itemChanged while we rebuild, so setCheckState doesn't fire it.
         self.table.blockSignals(True)
         self.table.setRowCount(len(self._visible))
@@ -543,6 +567,7 @@ class MainWindow(QMainWindow):
 
     # ----- multi-select checkboxes ----------------------------------------
     def _on_item_changed(self, item):
+        """Track a row's checkbox toggle in the set of checked shot codes."""
         if item.column() != 0:
             return
         row = item.row()
@@ -557,9 +582,11 @@ class MainWindow(QMainWindow):
         self._on_selection_changed()
 
     def _checked_shots(self) -> List[Shot]:
+        """Return the shots whose checkboxes are ticked."""
         return [s for s in self.shots if s.base_code in self._checked]
 
     def _check_all(self, checked: bool):
+        """Tick or un-tick every currently visible (filtered) row."""
         # Operate on the currently visible (filtered) rows.
         codes = {s.base_code for s in self._visible}
         if checked:
@@ -570,6 +597,7 @@ class MainWindow(QMainWindow):
         self._on_selection_changed()
 
     def _check_queued(self):
+        """Tick every visible shot that is queued in Notion."""
         self._checked |= {
             s.base_code for s in self._visible if s.state == ShotState.QUEUED
         }
@@ -577,17 +605,21 @@ class MainWindow(QMainWindow):
         self._on_selection_changed()
 
     def _update_checked_label(self):
+        """Update the "N checked" label from the current selection."""
         self.checked_label.setText(f"{len(self._checked)} checked")
 
     def _selected_row(self) -> int:
+        """Return the highlighted table row index, or ``-1`` if none."""
         rows = self.table.selectionModel().selectedRows()
         return rows[0].row() if rows else -1
 
     def _on_selection_changed(self):
+        """Enable the Run action when there is a checked or highlighted target."""
         has_target = bool(self._checked) or 0 <= self._selected_row() < len(self._visible)
         self.run_action.setEnabled(has_target)
 
     def _table_menu(self, pos):
+        """Show the right-click context menu for the shot under *pos*."""
         row = self._selected_row()
         if not (0 <= row < len(self._visible)):
             return
@@ -607,6 +639,7 @@ class MainWindow(QMainWindow):
             self.on_run_selected()
 
     def on_run_selected(self):
+        """Run the pipeline on the checked shots (or the highlighted row)."""
         # Checked shots take priority; otherwise fall back to the highlighted row.
         targets = self._checked_shots()
         if not targets:
@@ -644,6 +677,7 @@ class MainWindow(QMainWindow):
         self._pipe_worker.start()
 
     def _on_pipeline_done(self, results):
+        """Slot: log the per-shot pipeline outcomes and re-enable the controls."""
         self.run_action.setEnabled(True)
         self.scan_action.setEnabled(True)
         if not isinstance(results, list):
