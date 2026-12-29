@@ -29,6 +29,11 @@ class NotionFieldMap:
     queue_ready_value: str = "Done"
     # AE compositing status column (drives the "Done" comp status).
     ae_comp_prop: str = "AE_COMP"
+    # Status column + value that marks a shot ready to export into the edit
+    # (the trigger for the Premiere edit-export process, issue #11). Separate
+    # from the comp queue above: a shot is composited first, then flagged here.
+    edit_ready_status_prop: str = "READY FOR EDIT"
+    edit_ready_value: str = "Done"
     # BG cells may list several BGs (e.g. "BG_27A, BG_27B").
     bg_separator: str = ","
     # Shot# parsing: optional SH_ prefix, 5-digit base, optional asset letter.
@@ -93,6 +98,21 @@ class ProjectProfile:
 
     # Final .aep filename saved into 5_Composite. {code} = base shot code.
     composite_aep_template: str = "SH_{code}.aep"
+
+    # --- Edit export (issue #11) -----------------------------------------
+    # The main comp to render for the edit lives in this top-level folder of
+    # the AE project. The render picks the comp in this folder whose name
+    # contains the shot code, else the first comp in the folder.
+    ae_main_comp_folder: str = "01_Animation"
+    # Output-module template applied when rendering the edit MP4. Empty leaves
+    # the comp's existing output module untouched. The name must match a
+    # template present in the target After Effects install.
+    ae_edit_output_module: str = "H.264 - Match Render Settings - 15 Mbps"
+    # Rendered MP4 lands in the shot's Exports folder (``exports_subfolder``),
+    # versioned. {code} = base shot code, {version} = next free version.
+    edit_mp4_template: str = "SH_{code}_V{version:02d}.mp4"
+    # Version pattern for existing edit MP4s, used to pick the next version.
+    edit_mp4_version_regex: str = r"[vV](?P<n>\d{1,4})"
 
     # --- Photoshop action -------------------------------------------------
     ps_action_set: str = "LIZARDS"

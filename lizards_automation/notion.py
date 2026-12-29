@@ -53,6 +53,7 @@ class NotionRow:
     bg_animated: bool
     queue_value: Optional[str]
     ae_comp_value: Optional[str]
+    edit_ready_value: Optional[str]
 
 
 def _plain_text(prop: dict) -> Optional[str]:
@@ -211,6 +212,7 @@ class NotionClient:
                     bg_animated=_checkbox(props.get(f.bg_animated_prop, {})),
                     queue_value=_plain_text(props.get(f.queue_status_prop, {})),
                     ae_comp_value=_plain_text(props.get(f.ae_comp_prop, {})),
+                    edit_ready_value=_plain_text(props.get(f.edit_ready_status_prop, {})),
                 )
             )
         return rows
@@ -234,6 +236,12 @@ class NotionClient:
                 info.queued = True
             elif info.queue_value is None:
                 info.queue_value = row.queue_value
+            # Ready-for-edit: ready if any asset row is at the ready value.
+            if row.edit_ready_value == f.edit_ready_value:
+                info.edit_ready_value = row.edit_ready_value
+                info.edit_ready = True
+            elif info.edit_ready_value is None:
+                info.edit_ready_value = row.edit_ready_value
             # AE_COMP: Done wins over In progress wins over anything else.
             if row.ae_comp_value == "Done":
                 info.ae_comp_value = "Done"

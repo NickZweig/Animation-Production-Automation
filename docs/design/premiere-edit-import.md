@@ -4,12 +4,38 @@ orphan: true
 
 # Design note: Premiere edit import (#11)
 
-**Status: proposal / open for discussion — not yet implemented.**
+**Status: partially implemented — build steps 1–2 (render) landed; Premiere
+import/placement (steps 3–5) still open.**
 
 This note sketches a plan for the "export composited shots into the edit"
 feature requested in issue #11, and lists the decisions needed before building
 it. It is intentionally a *plan*, following the project's new-feature workflow:
 agree the shape and the open questions first, then implement.
+
+## Implemented so far (steps 1–2: resolve + render)
+
+The first, independently testable slice is built in
+`lizards_automation/edit_pipeline.py` (orchestration) and
+`lizards_automation/adobe/edit_export.py` (the AE render bridge), with the
+decisions below locked in:
+
+- **"Ready for edit" trigger** — a new Notion **status value** (profile:
+  `NotionFieldMap.edit_ready_status_prop` = `READY FOR EDIT`, value `Done`),
+  read on scan and surfaced as `Shot.ready_for_edit` (answers Q1).
+- **Main comp** — the comp inside the AE project's top-level
+  `01_Animation` folder (profile: `ProjectProfile.ae_main_comp_folder`); when
+  that folder holds several comps, the one whose name contains the shot code
+  wins, else the first (answers Q2).
+- **Render** — driven through After Effects' own render queue (this project's
+  AE writes MP4 directly, so no AME hand-off), applying the configurable
+  `ae_edit_output_module` H.264 template (answers Q3).
+- **Output** — a versioned MP4 in the shot's `Exports/` folder, named
+  `SH_<code>_V##.mp4` with the next free version (answers Q4).
+- **Dry Run** — on by default: the orchestrator logs the plan and runs no AE
+  scripting unless `dry_run=False` (answers Q9).
+
+Not yet built: the GUI *Export to Edit* action (step 5) and everything from
+"import into Premiere" onward (steps 3–4). The module stops at the rendered MP4.
 
 ## Goal
 
@@ -47,24 +73,19 @@ discussed in the *Adobe versions & ExtendScript stability* docs page (added in
 #14); the marker/track placement in particular depends on the undocumented QE
 DOM, so it needs a feasibility spike (see questions 6–7).
 
-## Open questions (need answers before building)
+## Open questions
 
-1. **"Ready for edit" source.** A new Notion status value (e.g. `READY FOR
-   EDIT = Done`) or a new column? What is the exact field name and value?
-2. **Which comp is "the main comp"?** By name convention (a comp named after
-   `SH_<code>`), the project's only top-level comp, or a profile-configured
-   name/regex?
-3. **Render engine — the crux.** Modern AE cannot write H.264/MP4 straight from
-   its own render queue; it hands off to **Adobe Media Encoder (AME)**. Options:
-   - `aerender` CLI with a lossless intermediate, then AME watch-folder/CLI to
-     MP4 (headless, scriptable, but two steps);
-   - AE scripting → `app.project.renderQueue` for an intermediate, or the AME
-     scripting bridge (`BridgeTalk` to AME) for direct MP4.
-   Which codec/preset is wanted for the edit (H.264 MP4 — what resolution /
-   bitrate / preset name)?
-4. **MP4 location & naming.** Where does the render go (e.g. an `Exports/`
-   folder, or beside the `.aep` in `5_Composite`), and what filename/versioning
-   (`SH_<code>_V##.mp4`)?
+Q1–Q4 and Q9 are **resolved** and built (see *Implemented so far*). The
+remaining open questions all concern the Premiere import/placement steps:
+
+1. ~~**"Ready for edit" source.**~~ **Resolved:** new status value `READY FOR
+   EDIT = Done` (profile-configurable).
+2. ~~**Which comp is "the main comp"?**~~ **Resolved:** the comp in the AE
+   project's top-level `01_Animation` folder (code-matched, else first).
+3. ~~**Render engine.**~~ **Resolved:** AE's own render queue writes the MP4
+   directly (no AME), via a configurable H.264 output-module template.
+4. ~~**MP4 location & naming.**~~ **Resolved:** `Exports/SH_<code>_V##.mp4`,
+   next free version.
 5. **Premiere target.** Is the destination the same highest-version "rough cut"
    `.prproj` in the Edit folder that #16 already opens? And does "highest
    sequence" mean the sequence whose name has the highest version, the
@@ -81,10 +102,11 @@ DOM, so it needs a feasibility spike (see questions 6–7).
    before committing to the placement step.
 8. **Update vs. duplicate.** For "updating edits": if a shot's clip is already
    in the sequence, replace/relink it rather than add a second copy?
-9. **Dry Run.** Confirm the whole process honours Dry Run (plan-only), like the
-   comp pipeline.
+9. ~~**Dry Run.**~~ **Resolved:** the render orchestrator is dry-run by
+   default and runs no AE scripting unless Dry Run is off.
 10. **Batching & progress.** Multi-select like the comp pipeline; rendering can
     be slow, so run on the background worker with per-shot progress — agreed?
+    (Deferred to the GUI step.)
 
 ## Suggested build order (once decided)
 
