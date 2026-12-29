@@ -50,3 +50,35 @@ def highest_version(
     if unversioned:
         return sorted(unversioned, key=lambda p: p.name.lower())[-1]
     return None
+
+
+def next_version(files: Iterable[Path], pattern: str, start: int = 1) -> int:
+    """Return the next free version number for a set of versioned files.
+
+    Scans ``files`` for version numbers matching ``pattern`` and returns one
+    past the highest found, so a new file can be written without clobbering an
+    existing version. When no file carries a detectable version, ``start`` is
+    returned.
+
+    Parameters
+    ----------
+    files : iterable of Path
+        Candidate files to inspect (non-files are ignored).
+    pattern : str
+        Regex whose numeric groups hold the version (see :func:`highest_version`).
+    start : int, optional
+        The version to return when nothing matches. Defaults to ``1``.
+
+    Returns
+    -------
+    int
+        One greater than the highest existing version, or ``start`` if none.
+    """
+    best: Optional[int] = None
+    for f in files:
+        if not f.is_file():
+            continue
+        v = _version_of(f.name, pattern)
+        if v is not None:
+            best = v if best is None else max(best, v)
+    return start if best is None else best + 1

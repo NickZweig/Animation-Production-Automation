@@ -49,6 +49,8 @@ class NotionInfo:
     queue_value: Optional[str] = None   # raw value of READY FOR COMP
     queued: bool = False                # READY FOR COMP == ready value
     ae_comp_value: Optional[str] = None  # raw value of AE_COMP
+    edit_ready_value: Optional[str] = None  # raw value of READY FOR EDIT
+    edit_ready: bool = False            # READY FOR EDIT == ready value
     found: bool = False                 # was a matching Notion row found?
 
     @property
@@ -93,6 +95,11 @@ class Shot:
         if rc == "In progress":
             return CompStatus.IN_PROGRESS
         return CompStatus.NOT_READY
+
+    @property
+    def ready_for_edit(self) -> bool:
+        """Whether Notion flags this shot ready to export into the edit (#11)."""
+        return self.notion.edit_ready
 
     @property
     def display_name(self) -> str:
