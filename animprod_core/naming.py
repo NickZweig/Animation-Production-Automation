@@ -145,8 +145,10 @@ def parse_name(name: str, project_token: Optional[str] = None,
     if frame_match:
         # "SH_A00028" ends in five digits too -- a tail that overlaps the shot
         # code is part of the code, not a frame number.
-        overlaps_shot = bool(shot_match) and frame_match.start() < shot_match.end()
-        after_version = bool(version_match) and frame_match.start() >= version_match.start()
+        overlaps_shot = shot_match is not None and frame_match.start() < shot_match.end()
+        after_version = (
+            version_match is not None and frame_match.start() >= version_match.start()
+        )
         if not overlaps_shot and not after_version:
             parsed.frame = int(frame_match.group("frame"))
 

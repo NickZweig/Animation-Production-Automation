@@ -7,7 +7,7 @@ touches disk, network or Adobe runs on a QThread and reports back by signal.
 
 from __future__ import annotations
 
-from typing import Callable
+from typing import Callable, List
 
 from PySide6.QtCore import QObject, QThread, Signal
 
@@ -42,7 +42,7 @@ class WorkerRunner:
     """
 
     def __init__(self) -> None:
-        self._threads = []
+        self._threads: List[tuple] = []
 
     def start(self, job, on_done, on_error, on_log=None, *args, **kwargs) -> None:
         thread = QThread()
@@ -56,8 +56,16 @@ class WorkerRunner:
             if (thread, worker) in self._threads:
                 self._threads.remove((thread, worker))
 
-        worker.finished.connect(lambda result: (cleanup(), on_done(result)))
-        worker.failed.connect(lambda message: (cleanup(), on_error(message)))
+        def on_finished(result) -> None:
+            cleanup()
+            on_done(result)
+
+        def on_failed(message) -> None:
+            cleanup()
+            on_error(message)
+
+        worker.finished.connect(on_finished)
+        worker.failed.connect(on_failed)
         if on_log is not None:
             worker.logged.connect(on_log)
         self._threads.append((thread, worker))
