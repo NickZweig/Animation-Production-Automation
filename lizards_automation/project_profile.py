@@ -117,6 +117,13 @@ class ProjectProfile:
     # edit MP4s are imported into (created if missing). The import is
     # idempotent: a clip with the same file path already in the bin is skipped.
     premiere_footage_bin: str = "01_FOOTAGE"
+    # Placement (step 4): each run duplicates the top/reference sequence into a
+    # new versioned sequence and overwrites each shot's clip onto a video track
+    # at the sequence marker whose NAME equals the shot code.
+    #   - track index is 0-based: 0 == V1.
+    #   - the new sequence is named "<reference> <suffix> v##" (next free ##).
+    premiere_edit_track_index: int = 0
+    premiere_edit_sequence_suffix: str = "EDIT"
 
     # --- Photoshop action -------------------------------------------------
     ps_action_set: str = "LIZARDS"

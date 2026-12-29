@@ -19,6 +19,7 @@ implemented here (see ``docs/design/premiere-edit-import.md``).
 from __future__ import annotations
 
 from pathlib import Path
+from typing import List, Tuple
 
 from animprod_core.dcc.apps import resolve_app_name
 
@@ -164,6 +165,245 @@ def import_mp4_to_premiere(
         result_file.unlink()
     script = build_import_script(prproj, footage_bin, mp4, result_file)
     path = es.write_script(f"primport_{mp4.stem}.jsx", script)
+    app_name = resolve_app_name(profile.premiere_app_name, "premiere")
+    es.run_premiere(path, app_name)
+    if result_file.exists():
+        return result_file.read_text(encoding="utf-8")
+    return "(no result file written — check Premiere Pro)"
+
+
+# Placement step (#11, step 4). Duplicates the top/reference sequence into a
+# new versioned sequence and overwrites each shot's clip onto a video track at
+# the sequence marker whose NAME equals the shot code.
+#
+# NOTE: duplicating a sequence has no single stable scripting call across
+# Premiere versions, so ``duplicateTop`` probes ``clone()`` and falls back to a
+# QE-DOM path, reporting which (if any) worked. The overwrite itself
+# (``Track.overwriteClip``) and marker lookup are documented API. Like the
+# import bridge, this needs verifying against the installed Premiere.
+_PLACE_JS = r"""
+var PRPROJ = __PRPROJ__;
+var BIN_NAME = __BIN__;
+var SEQ_SUFFIX = __SUFFIX__;
+var TRACK_INDEX = __TRACK__;
+var PLACEMENTS = __PLACEMENTS__;  // [[shotCode, mediaPath], ...]
+var RESULT_FILE = __RESULT__;
+
+var report = [];
+function normalize(p) { return String(p).replace(/\\/g, "/"); }
+
+// Open the rough-cut project unless it is already active.
+try {
+    var want = normalize(PRPROJ);
+    var cur = (app.project && app.project.path) ? normalize(app.project.path) : "";
+    if (cur !== want) { app.openDocument(PRPROJ); report.push("OPENED:" + PRPROJ); }
+    else { report.push("ALREADY_OPEN:" + PRPROJ); }
+} catch (e) { report.push("OPENERR:" + e.toString()); }
+
+// Find a top-level bin by name.
+function findBin(name) {
+    var root = app.project.rootItem;
+    for (var i = 0; i < root.children.numItems; i++) {
+        var it = root.children[i];
+        if (it.name === name && it.type === 2) { return it; }
+    }
+    return null;
+}
+
+// Find a clip in the bin by media path.
+function findClip(bin, mediaPath) {
+    var want = normalize(mediaPath);
+    for (var i = 0; i < bin.children.numItems; i++) {
+        var it = bin.children[i];
+        var mp = "";
+        try { mp = it.getMediaPath(); } catch (e) { mp = ""; }
+        if (mp && normalize(mp) === want) { return it; }
+    }
+    return null;
+}
+
+// Next free "<base> v##" sequence name, scanning existing sequence names.
+function nextSeqName(base) {
+    var max = 0;
+    var seqs = app.project.sequences;
+    var esc = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var re = new RegExp("^" + esc + " v(\\d+)$");
+    for (var i = 0; i < seqs.numSequences; i++) {
+        var m = seqs[i].name.match(re);
+        if (m && parseInt(m[1], 10) > max) { max = parseInt(m[1], 10); }
+    }
+    var n = max + 1;
+    return base + " v" + (n < 10 ? "0" + n : "" + n);
+}
+
+// Duplicate a sequence (best effort); return the new Sequence or null.
+function duplicateTop(seq, newName) {
+    try {
+        if (typeof seq.clone === "function") {
+            seq.clone();
+            var dup = app.project.activeSequence;  // clone makes the copy active
+            try { dup.name = newName; } catch (e0) {}
+            return dup;
+        }
+    } catch (e1) { report.push("CLONEWARN:" + e1.toString()); }
+    try {
+        app.enableQE();
+        var qeSeq = qe.project.getActiveSequence();
+        if (qeSeq && typeof qeSeq.duplicate === "function") {
+            qeSeq.duplicate();
+            var dup2 = app.project.activeSequence;
+            try { dup2.name = newName; } catch (e2) {}
+            return dup2;
+        }
+    } catch (e3) { report.push("QEWARN:" + e3.toString()); }
+    return null;
+}
+
+// Find a marker on the sequence whose name equals the shot code.
+function findMarker(seq, code) {
+    var markers = seq.markers;
+    var m = markers.getFirstMarker();
+    while (m) {
+        if (m.name === code) { return m; }
+        m = markers.getNextMarker(m);
+    }
+    return null;
+}
+
+if (app.project) {
+    var bin = findBin(BIN_NAME);
+    if (bin === null) {
+        report.push("NOBIN:" + BIN_NAME);
+    } else if (app.project.sequences.numSequences === 0) {
+        report.push("NOSEQ");
+    } else {
+        var ref = app.project.sequences[0];
+        report.push("REF:" + ref.name);
+        var newName = nextSeqName(ref.name + " " + SEQ_SUFFIX);
+        var dup = duplicateTop(ref, newName);
+        if (dup === null) {
+            report.push("DUPFAIL:could not duplicate the reference sequence");
+        } else {
+            report.push("NEWSEQ:" + dup.name);
+            var track = dup.videoTracks[TRACK_INDEX];
+            if (!track) {
+                report.push("NOTRACK:" + TRACK_INDEX);
+            } else {
+                for (var p = 0; p < PLACEMENTS.length; p++) {
+                    var code = PLACEMENTS[p][0];
+                    var clip = findClip(bin, PLACEMENTS[p][1]);
+                    if (clip === null) { report.push("NOCLIP:" + code); continue; }
+                    var marker = findMarker(dup, code);
+                    if (marker === null) { report.push("NOMARKER:" + code); continue; }
+                    try {
+                        track.overwriteClip(clip, marker.start.seconds);
+                        report.push("PLACED:" + code + "@" + marker.start.seconds);
+                    } catch (ep) {
+                        report.push("PLACEERR:" + code + ":" + ep.toString());
+                    }
+                }
+            }
+        }
+    }
+} else {
+    report.push("NOPROJECT");
+}
+
+var rf = new File(RESULT_FILE);
+rf.encoding = "UTF-8";
+rf.open("w");
+rf.write(report.join("\n"));
+rf.close();
+"""
+
+
+def build_place_script(
+    prproj: Path,
+    footage_bin: str,
+    sequence_suffix: str,
+    track_index: int,
+    placements: List[Tuple[str, Path]],
+    result_file: Path,
+) -> str:
+    """Build the ExtendScript that duplicates the top sequence and places clips.
+
+    Parameters
+    ----------
+    prproj : Path
+        The rough-cut Premiere project (opened if not already active).
+    footage_bin : str
+        Bin holding the already-imported clips (see :func:`build_import_script`).
+    sequence_suffix : str
+        Suffix for the duplicated sequence's name (``"<reference> <suffix> v##"``).
+    track_index : int
+        Zero-based video track to overwrite onto (``0`` == V1).
+    placements : list of (str, Path)
+        ``(shot_code, media_path)`` pairs; each clip is overwritten at the
+        sequence marker whose name equals ``shot_code``.
+    result_file : Path
+        File the script writes its outcome to.
+
+    Returns
+    -------
+    str
+        The ready-to-run ``.jsx`` source.
+    """
+    pairs = [[code, str(path)] for code, path in placements]
+    return (
+        _PLACE_JS.replace("__PRPROJ__", es.js_string(str(prproj)))
+        .replace("__BIN__", es.js_string(footage_bin))
+        .replace("__SUFFIX__", es.js_string(sequence_suffix))
+        .replace("__TRACK__", str(int(track_index)))
+        .replace("__PLACEMENTS__", es.js_array(pairs))
+        .replace("__RESULT__", es.js_string(str(result_file)))
+    )
+
+
+def describe_place(
+    prproj: Path, sequence_suffix: str, track_index: int, placements: List[Tuple[str, Path]]
+) -> str:
+    """Return a human-readable preview of the placement (for dry-run logging)."""
+    codes = ", ".join(code for code, _ in placements) or "(none)"
+    return (
+        f"Premiere placement: duplicate top sequence (+'{sequence_suffix}'), "
+        f"overwrite {len(placements)} clip(s) on V{track_index + 1} at markers "
+        f"[{codes}] in {prproj.name}"
+    )
+
+
+def place_shots_in_sequence(
+    prproj: Path,
+    placements: List[Tuple[str, Path]],
+    profile: ProjectProfile,
+) -> str:
+    """Build and run the placement script in Premiere; return its result.
+
+    Parameters
+    ----------
+    prproj : Path
+        The rough-cut Premiere project to place into.
+    placements : list of (str, Path)
+        ``(shot_code, media_path)`` pairs to overwrite at their markers.
+    profile : ProjectProfile
+        The active project profile (supplies bin, track, suffix, app name).
+
+    Returns
+    -------
+    str
+        The contents of the result file Premiere wrote, or a fallback message.
+    """
+    result_file = es.SCRIPT_DIR / "prplace.result.txt"
+    if result_file.exists():
+        result_file.unlink()
+    script = build_place_script(
+        prproj,
+        profile.premiere_footage_bin,
+        profile.premiere_edit_sequence_suffix,
+        profile.premiere_edit_track_index,
+        placements,
+        result_file,
+    )
+    path = es.write_script("prplace.jsx", script)
     app_name = resolve_app_name(profile.premiere_app_name, "premiere")
     es.run_premiere(path, app_name)
     if result_file.exists():
