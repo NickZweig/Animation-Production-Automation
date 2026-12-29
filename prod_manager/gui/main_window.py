@@ -59,6 +59,22 @@ RISK_COLOURS = {
 EVIDENCE_COLOURS = {"delivered": QColor("#1b5e20"), "started": QColor("#8a5300")}
 
 
+def _check_state(on: bool) -> Qt.CheckState:
+    """Return the Qt check state for a boolean.
+
+    Parameters
+    ----------
+    on : bool
+        Whether the item should be checked.
+
+    Returns
+    -------
+    Qt.CheckState
+        ``Checked`` when *on* is true, otherwise ``Unchecked``.
+    """
+    return Qt.CheckState.Checked if on else Qt.CheckState.Unchecked
+
+
 class LogBridge(QObject):
     """Marshals log lines from worker threads onto the UI thread."""
 
@@ -111,13 +127,13 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.project_label)
 
     def _build_body(self) -> None:
-        splitter = QSplitter(Qt.Vertical)
+        splitter = QSplitter(Qt.Orientation.Vertical)
 
         # --- shots ---------------------------------------------------------
         self.shot_table = QTableWidget(0, 0)
-        self.shot_table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.shot_table.setSelectionMode(QTableWidget.ExtendedSelection)
-        self.shot_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.shot_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.shot_table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
+        self.shot_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.shot_table.setAlternatingRowColors(True)
         self.shot_table.horizontalHeader().setStretchLastSection(True)
         splitter.addWidget(self._wrap("Shots -- tracker status / files on disk", self.shot_table))
@@ -152,10 +168,10 @@ class MainWindow(QMainWindow):
         self.action_tree.setRootIsDecorated(False)
         self.action_tree.setAlternatingRowColors(True)
         header = self.action_tree.header()
-        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.Stretch)
-        header.setSectionResizeMode(3, QHeaderView.Stretch)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.tabs.addTab(self.action_tree, "Proposed actions")
 
         self.notes_list = QListWidget()
@@ -229,7 +245,11 @@ class MainWindow(QMainWindow):
         if not self.limit_box.isChecked():
             return None
         rows = {index.row() for index in self.shot_table.selectedIndexes()}
-        codes = [self.shot_table.item(row, 0).text() for row in sorted(rows)]
+        codes = [
+            item.text()
+            for row in sorted(rows)
+            if (item := self.shot_table.item(row, 0)) is not None
+        ]
         return codes or None
 
     # ----- actions --------------------------------------------------------
@@ -354,14 +374,14 @@ class MainWindow(QMainWindow):
             item = QTreeWidgetItem([
                 "", action.shot or "-", action.summary, action.reason
             ])
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(0, Qt.Checked if action.selected else Qt.Unchecked)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(0, _check_state(action.selected))
             colour = RISK_COLOURS.get(action.risk)
             if colour:
                 item.setForeground(2, QBrush(colour))
             tooltip = action.detail or action.summary
             item.setToolTip(2, f"{tooltip}\n\nkind: {action.kind}  risk: {action.risk}")
-            item.setData(0, Qt.UserRole, action)
+            item.setData(0, Qt.ItemDataRole.UserRole, action)
             tree.addTopLevelItem(item)
 
         for note in self.plan.notes:
@@ -377,19 +397,19 @@ class MainWindow(QMainWindow):
     def _iter_items(self):
         for index in range(self.action_tree.topLevelItemCount()):
             item = self.action_tree.topLevelItem(index)
-            yield item, item.data(0, Qt.UserRole)
+            yield item, item.data(0, Qt.ItemDataRole.UserRole)
 
     def _set_all(self, checked: bool) -> None:
         for item, _action in self._iter_items():
-            item.setCheckState(0, Qt.Checked if checked else Qt.Unchecked)
+            item.setCheckState(0, _check_state(checked))
 
     def _select_safe_only(self) -> None:
         for item, action in self._iter_items():
-            item.setCheckState(0, Qt.Checked if action.risk == RISK_SAFE else Qt.Unchecked)
+            item.setCheckState(0, _check_state(action.risk == RISK_SAFE))
 
     def _sync_selection(self) -> None:
         for item, action in self._iter_items():
-            action.selected = item.checkState(0) == Qt.Checked
+            action.selected = item.checkState(0) == Qt.CheckState.Checked
 
     def apply_plan(self) -> None:
         if self.plan is None:
@@ -420,11 +440,13 @@ class MainWindow(QMainWindow):
 
         confirm = QMessageBox(self)
         confirm.setWindowTitle("Apply changes")
-        confirm.setIcon(QMessageBox.Warning)
+        confirm.setIcon(QMessageBox.Icon.Warning)
         confirm.setText("\n".join(lines))
-        confirm.setStandardButtons(QMessageBox.Cancel | QMessageBox.Ok)
-        confirm.setDefaultButton(QMessageBox.Cancel)
-        if confirm.exec() != QMessageBox.Ok:
+        confirm.setStandardButtons(
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Ok
+        )
+        confirm.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if confirm.exec() != QMessageBox.StandardButton.Ok:
             self._log("Apply cancelled.")
             return
 
@@ -456,11 +478,16 @@ class MainWindow(QMainWindow):
             self, "Undo",
             f"Reverse every file action from:\n{latest.name}?\n\n"
             "Notion writes are not reversed.",
-        ) != QMessageBox.Yes:
+        ) != QMessageBox.StandardButton.Yes:
             return
         self._busy(True)
+
+        def on_undone(count) -> None:
+            self._log(f"Undone {count} action(s).")
+            self.refresh()
+
         self.runner.start(
             lambda: undo_journal(latest, log=self.bridge.message.emit),
-            on_done=lambda count: (self._log(f"Undone {count} action(s)."), self.refresh()),
+            on_done=on_undone,
             on_error=self._on_error,
         )

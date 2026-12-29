@@ -2,13 +2,15 @@
 
 This is the ONLY persisted state in the app. There is no shot database.
 Persisted between launches:
-  - the list of projects (each: name, paths, Notion token + database id,
-    AE template, and which pipeline stages are enabled)
-  - which project is active
-  - the global dry-run flag
 
-Stored at ~/.lizards_automation/config.json. A project's Notion token may also
-be supplied via the NOTION_TOKEN environment variable, which takes precedence.
+- the list of projects (each: name, paths, Notion token + database id,
+  AE template, and which pipeline stages are enabled)
+- which project is active
+- the global dry-run flag
+
+Stored at ``~/.lizards_automation/config.json``. A project's Notion token may
+also be supplied via the ``NOTION_TOKEN`` environment variable, which takes
+precedence.
 
 Older single-project config files are migrated automatically into one project
 named "Lizards" on first load.
