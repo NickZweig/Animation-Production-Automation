@@ -14,6 +14,7 @@ from animprod_core.dcc.extendscript import (  # noqa: F401
     js_string,
     run_after_effects,
     run_photoshop,
+    run_premiere,
     write_script,
 )
 
@@ -24,5 +25,6 @@ __all__ = [
     "js_string",
     "run_after_effects",
     "run_photoshop",
+    "run_premiere",
     "write_script",
 ]
