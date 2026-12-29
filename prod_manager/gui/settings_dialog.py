@@ -44,7 +44,7 @@ class SettingsDialog(QDialog):
         form.addRow("Production root", row)
 
         self.token_edit = QLineEdit(config.notion_token)
-        self.token_edit.setEchoMode(QLineEdit.Password)
+        self.token_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.token_edit.setPlaceholderText("secret_... (stored locally, chmod 600)")
         form.addRow("Notion token", self.token_edit)
 
@@ -78,7 +78,9 @@ class SettingsDialog(QDialog):
         self.dry_run_box.setChecked(config.dry_run)
         layout.addWidget(self.dry_run_box)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)

@@ -109,12 +109,12 @@ def build_states(
         by_code[code] = ShotState(code=code, disk=shot)
 
     for row in sorted(rows, key=lambda r: (r.asset_letter or "")):
-        code = row.base_code
-        if not code:
+        row_code = row.base_code
+        if not row_code:
             continue
-        state = by_code.get(code)
+        state = by_code.get(row_code)
         if state is None:
-            state = by_code[code] = ShotState(code=code)
+            state = by_code[row_code] = ShotState(code=row_code)
         state.rows.append(row)
 
     for state in by_code.values():
