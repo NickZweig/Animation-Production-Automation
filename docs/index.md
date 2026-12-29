@@ -37,6 +37,7 @@ user-guide/production-manager
 
 integrations/notion
 integrations/adobe
+integrations/adobe-versions
 integrations/packaging
 ```
 
