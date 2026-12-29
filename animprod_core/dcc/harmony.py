@@ -39,6 +39,8 @@ class HarmonyUnavailable(RuntimeError):
 
 @dataclass
 class Availability:
+    """Whether Harmony is installed, with the bundle/executable and a message."""
+
     installed: bool
     bundle: Optional[Path]
     executable: Optional[Path]
@@ -46,6 +48,7 @@ class Availability:
 
 
 def availability() -> Availability:
+    """Probe for Harmony and describe what is (or is not) usable."""
     info = probe("harmony", "harmony")
     if not info.installed:
         return Availability(
@@ -61,10 +64,12 @@ def availability() -> Availability:
 
 
 def is_scene(path: Path) -> bool:
+    """Whether *path* is a Harmony scene folder (contains an ``.xstage``)."""
     return path.is_dir() and any(p.suffix == XSTAGE_EXT for p in path.iterdir())
 
 
 def scene_file(scene_dir: Path) -> Optional[Path]:
+    """Return the ``.xstage`` file inside *scene_dir*, or ``None``."""
     if not scene_dir.is_dir():
         return None
     return next((p for p in sorted(scene_dir.iterdir()) if p.suffix == XSTAGE_EXT), None)

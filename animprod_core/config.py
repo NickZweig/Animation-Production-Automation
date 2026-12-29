@@ -24,6 +24,8 @@ DEFAULT_NOTION_DATABASE_ID = "3b3f4e0aab348034a6b7d4fee366882e"
 
 @dataclass
 class CoreConfig:
+    """Persisted settings for one app: project root, Notion access and dry-run."""
+
     app_id: str = "prod_manager"
     profile_name: str = "Lizards"
     project_root: str = ""              # the production root (02_LIZARDS)
@@ -41,22 +43,38 @@ class CoreConfig:
     # ----- paths ----------------------------------------------------------
     @classmethod
     def path_for(cls, app_id: str) -> Path:
+        """Return the on-disk config path for *app_id*."""
         return CONFIG_DIR / f"{app_id}.json"
 
     @property
     def path(self) -> Path:
+        """Path to this config's own JSON file."""
         return self.path_for(self.app_id)
 
     # ----- token ----------------------------------------------------------
     def resolved_notion_token(self) -> str:
+        """Return the effective token: ``NOTION_TOKEN`` env var, else the stored one."""
         return os.environ.get("NOTION_TOKEN", "").strip() or self.notion_token.strip()
 
     def has_notion_token(self) -> bool:
+        """Whether any Notion token is available (env or stored)."""
         return bool(self.resolved_notion_token())
 
     # ----- persistence ----------------------------------------------------
     @classmethod
     def load(cls, app_id: str = "prod_manager") -> "CoreConfig":
+        """Load *app_id*'s config, seeding from the legacy file on first run.
+
+        Parameters
+        ----------
+        app_id : str, optional
+            Which app's config file to read.
+
+        Returns
+        -------
+        CoreConfig
+            The stored settings, or defaults if no file exists yet.
+        """
         path = cls.path_for(app_id)
         data: Dict = {}
         if path.exists():
@@ -71,6 +89,7 @@ class CoreConfig:
         return cls(**known)
 
     def save(self) -> None:
+        """Write the config to disk as JSON, chmod 600 (it holds the token)."""
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
         try:
@@ -80,9 +99,11 @@ class CoreConfig:
 
     # ----- derived --------------------------------------------------------
     def project_root_path(self) -> Optional[Path]:
+        """The production root as an expanded ``Path``, or ``None`` if unset."""
         return Path(self.project_root).expanduser() if self.project_root else None
 
     def journal_dir(self) -> Path:
+        """Directory where this app's apply/undo journals are written."""
         return CONFIG_DIR / "journals" / self.app_id
 
 

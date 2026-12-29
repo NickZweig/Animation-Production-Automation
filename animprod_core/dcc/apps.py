@@ -17,6 +17,8 @@ APPLICATIONS = Path("/Applications")
 
 @dataclass
 class AppInfo:
+    """The result of probing for one creative application on this machine."""
+
     key: str
     name: str
     path: Optional[Path] = None
@@ -24,14 +26,17 @@ class AppInfo:
 
     @property
     def installed(self) -> bool:
+        """Whether a matching application bundle was found."""
         return self.path is not None
 
     def describe(self) -> str:
+        """One-line human summary of where the app was found (or that it was not)."""
         where = f"found at {self.path}" if self.installed else "NOT INSTALLED"
         return f"{self.name}: {where}"
 
 
 def _bundle_executable(bundle: Path) -> Optional[Path]:
+    """Return the first executable inside a bundle's ``Contents/MacOS``, if any."""
     macos = bundle / "Contents" / "MacOS"
     if not macos.is_dir():
         return None
@@ -108,6 +113,20 @@ def resolve_app_name(preferred: str, *fragments: str) -> str:
 
 
 def probe(key: str, *fragments: str) -> AppInfo:
+    """Probe for one application family and return an :class:`AppInfo`.
+
+    Parameters
+    ----------
+    key : str
+        Stable identifier for the application (e.g. ``"photoshop"``).
+    *fragments : str
+        Name substrings used to locate the bundle (see :func:`find_app`).
+
+    Returns
+    -------
+    AppInfo
+        Found path and executable, or a not-installed record.
+    """
     bundle = find_app(*fragments)
     return AppInfo(
         key=key,

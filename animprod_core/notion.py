@@ -126,10 +126,13 @@ class NotionRow:
     props: Dict[str, object] = field(default_factory=dict)   # name -> python value
 
     def get(self, prop: str):
+        """Return this row's value for property *prop*, or ``None``."""
         return self.props.get(prop)
 
 
 class NotionClient:
+    """Minimal Notion database client: schema, read, validate and write."""
+
     def __init__(
         self,
         token: str,
@@ -137,6 +140,24 @@ class NotionClient:
         timeout: int = 20,
         notion_version: str = NOTION_VERSION,
     ):
+        """Create a client for one database.
+
+        Parameters
+        ----------
+        token : str
+            The Notion integration token.
+        database_id : str
+            The database id or URL (normalised internally).
+        timeout : int, optional
+            Per-request timeout in seconds.
+        notion_version : str, optional
+            The ``Notion-Version`` header to send.
+
+        Raises
+        ------
+        NotionError
+            If the token or database id is empty.
+        """
         if not token:
             raise NotionError("No Notion token configured.")
         if not database_id:
@@ -183,6 +204,27 @@ class NotionClient:
         return f"Notion API {resp.status_code}: {message}" + (f"  ({hint})" if hint else "")
 
     def _request(self, method: str, path: str, **kwargs) -> dict:
+        """Make one API call and return the parsed JSON, raising on failure.
+
+        Parameters
+        ----------
+        method : str
+            HTTP method (``GET``, ``POST``, ``PATCH``...).
+        path : str
+            API path appended to the Notion base URL.
+        **kwargs
+            Passed through to :meth:`requests.Session.request`.
+
+        Returns
+        -------
+        dict
+            The decoded JSON response.
+
+        Raises
+        ------
+        NotionError
+            On a network error or a non-OK response.
+        """
         try:
             resp = self.session.request(
                 method, f"{NOTION_API}{path}", timeout=self.timeout, **kwargs
@@ -202,12 +244,20 @@ class NotionClient:
         return self._schema
 
     def property_type(self, prop: str) -> str:
+        """Return the Notion type of property *prop*.
+
+        Raises
+        ------
+        NotionError
+            If no such property exists in the database.
+        """
         definition = self.schema().get(prop)
         if not definition:
             raise NotionError(f"No property named '{prop}' in the database.")
         return definition["type"]
 
     def status_options(self, prop: str) -> List[str]:
+        """Allowed option names for a status/select property (``[]`` otherwise)."""
         definition = self.schema().get(prop) or {}
         ptype = definition.get("type")
         if ptype not in ("status", "select"):
@@ -274,6 +324,7 @@ class NotionClient:
         return report
 
     def test_connection(self) -> str:
+        """Return a one-line summary confirming the database is reachable."""
         data = self._request("GET", f"/databases/{self.database_id}")
         title = "".join(t.get("plain_text", "") for t in data.get("title", []))
         count = len(data.get("properties", {}))
@@ -281,6 +332,7 @@ class NotionClient:
 
     # ----- reading --------------------------------------------------------
     def query_all(self) -> List[dict]:
+        """Return every page in the database, following pagination."""
         pages: List[dict] = []
         payload: Dict[str, object] = {"page_size": 100}
         while True:
@@ -293,6 +345,20 @@ class NotionClient:
             payload["start_cursor"] = data["next_cursor"]
 
     def fetch_rows(self, shot_prop: str, shot_regex: str) -> List[NotionRow]:
+        """Read every page into a :class:`NotionRow`, parsing the shot code.
+
+        Parameters
+        ----------
+        shot_prop : str
+            The title property holding the shot code (e.g. ``"Shot#"``).
+        shot_regex : str
+            Pattern with ``base``/``asset`` groups used to parse the code.
+
+        Returns
+        -------
+        list of NotionRow
+            One row per page, with parsed code and flattened property values.
+        """
         pattern = re.compile(shot_regex)
         rows: List[NotionRow] = []
         for page in self.query_all():
@@ -327,6 +393,7 @@ def make_notion_executor(
     """Executor for ``notion_set`` actions, restricted to an allowlist."""
 
     def execute(action: Action):
+        """Apply one ``notion_set`` action, returning a message and undo record."""
         page_id = action.payload["page_id"]
         prop = action.payload["prop"]
         value = action.payload["value"]
@@ -347,5 +414,21 @@ def register_notion_executor(
     registry: ExecutorRegistry, client: NotionClient,
     allowed_props: Optional[List[str]] = None,
 ) -> ExecutorRegistry:
+    """Register the ``notion_set`` executor on *registry* and return it.
+
+    Parameters
+    ----------
+    registry : ExecutorRegistry
+        The registry to populate.
+    client : NotionClient
+        The client the executor writes through.
+    allowed_props : list of str, optional
+        If given, only these properties may be written.
+
+    Returns
+    -------
+    ExecutorRegistry
+        The same registry, for chaining.
+    """
     registry.register(KIND_NOTION_SET, make_notion_executor(client, allowed_props))
     return registry

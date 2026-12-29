@@ -32,6 +32,25 @@ def write_script(name: str, source: str) -> Path:
 
 
 def _run_osascript(applescript: str, timeout: int) -> str:
+    """Run an AppleScript via ``osascript`` and return its trimmed stdout.
+
+    Parameters
+    ----------
+    applescript : str
+        The AppleScript source to execute.
+    timeout : int
+        Seconds to wait before giving up.
+
+    Returns
+    -------
+    str
+        The command's standard output, stripped.
+
+    Raises
+    ------
+    AdobeScriptError
+        If ``osascript`` is missing, times out, or exits non-zero.
+    """
     try:
         proc = subprocess.run(
             ["osascript", "-e", applescript],
@@ -51,6 +70,22 @@ def _run_osascript(applescript: str, timeout: int) -> str:
 
 
 def run_photoshop(script_path: Path, app_name: str, timeout: int = 600) -> str:
+    """Execute a ``.jsx`` in Photoshop via AppleScript ``do javascript``.
+
+    Parameters
+    ----------
+    script_path : Path
+        The ExtendScript file to run.
+    app_name : str
+        The Photoshop ``.app`` bundle name to drive.
+    timeout : int, optional
+        Seconds to wait for the script.
+
+    Returns
+    -------
+    str
+        Whatever the script returns, as text.
+    """
     # Read the script into text OUTSIDE the tell block and pass the text to
     # do javascript. Passing a file object from /var/folders is unreliable
     # (Photoshop error -1728), so we hand it the source directly.
@@ -86,6 +121,25 @@ def _ensure_ae_ready(app_name: str, wait: int = 60) -> None:
 
 
 def run_after_effects(script_path: Path, app_name: str, timeout: int = 600) -> str:
+    """Execute a ``.jsx`` in After Effects via ``DoScriptFile``.
+
+    Waits for AE's scripting connection to come up first (see
+    :func:`_ensure_ae_ready`).
+
+    Parameters
+    ----------
+    script_path : Path
+        The ExtendScript file to run.
+    app_name : str
+        The After Effects ``.app`` bundle name to drive.
+    timeout : int, optional
+        Seconds to wait for the script.
+
+    Returns
+    -------
+    str
+        The ``osascript`` status output (AE reports results via files).
+    """
     _ensure_ae_ready(app_name)
     applescript = (
         f'tell application "{app_name}"\n'

@@ -42,6 +42,7 @@ def unique_destination(dest: Path) -> Path:
 
 
 def _require_absent(dest: Path) -> None:
+    """Raise :class:`FileOpError` if *dest* already exists (never overwrite)."""
     if dest.exists():
         raise FileOpError(f"Destination already exists: {dest}")
 
@@ -49,6 +50,19 @@ def _require_absent(dest: Path) -> None:
 # --- executors ------------------------------------------------------------
 
 def execute_mkdir(action: Action) -> Tuple[str, Optional[Dict]]:
+    """Create the folder named by the action.
+
+    Parameters
+    ----------
+    action : Action
+        A ``mkdir`` action whose payload holds ``path``.
+
+    Returns
+    -------
+    tuple of (str, dict or None)
+        A summary line and an undo record (``None`` if the folder already
+        existed and nothing was created).
+    """
     path = Path(action.payload["path"])
     if path.exists():
         if not path.is_dir():
@@ -59,6 +73,18 @@ def execute_mkdir(action: Action) -> Tuple[str, Optional[Dict]]:
 
 
 def execute_move(action: Action) -> Tuple[str, Dict]:
+    """Move a file/folder to the action's destination, returning an undo record.
+
+    Parameters
+    ----------
+    action : Action
+        A ``move``/``rename`` action whose payload holds ``src`` and ``dest``.
+
+    Returns
+    -------
+    tuple of (str, dict)
+        A summary line and the undo record that moves it back.
+    """
     src = Path(action.payload["src"])
     dest = Path(action.payload["dest"])
     if not src.exists():
@@ -75,6 +101,18 @@ execute_rename = execute_move
 
 
 def execute_copy(action: Action) -> Tuple[str, Dict]:
+    """Copy a file/folder to the action's destination, returning an undo record.
+
+    Parameters
+    ----------
+    action : Action
+        A ``copy`` action whose payload holds ``src`` and ``dest``.
+
+    Returns
+    -------
+    tuple of (str, dict)
+        A summary line and the undo record that deletes the copy.
+    """
     src = Path(action.payload["src"])
     dest = Path(action.payload["dest"])
     if not src.exists():
@@ -89,6 +127,18 @@ def execute_copy(action: Action) -> Tuple[str, Dict]:
 
 
 def register_file_executors(registry: ExecutorRegistry) -> ExecutorRegistry:
+    """Register the mkdir/move/rename/copy executors on *registry*.
+
+    Parameters
+    ----------
+    registry : ExecutorRegistry
+        The registry to populate.
+
+    Returns
+    -------
+    ExecutorRegistry
+        The same registry, for chaining.
+    """
     registry.register(KIND_MKDIR, execute_mkdir)
     registry.register(KIND_MOVE, execute_move)
     registry.register(KIND_RENAME, execute_rename)
@@ -101,6 +151,7 @@ def register_file_executors(registry: ExecutorRegistry) -> ExecutorRegistry:
 def undo_journal(journal_path: Path, log=None) -> int:
     """Reverse a journal, newest entry first. Returns the number undone."""
     def emit(message: str) -> None:
+        """Forward a progress line to *log* if one was supplied."""
         if log:
             log(message)
 
