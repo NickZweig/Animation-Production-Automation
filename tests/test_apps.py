@@ -52,6 +52,8 @@ def test_open_in_app_builds_command(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = []
 
     class _Done:
+        """Stand-in for a successful ``subprocess.run`` result."""
+
         returncode = 0
         stderr = ""
         stdout = ""

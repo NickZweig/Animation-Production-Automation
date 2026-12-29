@@ -20,6 +20,8 @@ from . import extendscript as es
 
 @dataclass
 class ImportItem:
+    """One file to import into the AE template, and where it goes."""
+
     path: Path
     bin: str          # slash-separated bin path inside the template
     as_comp: bool = False
@@ -101,6 +103,26 @@ def build_ae_script(
     profile: ProjectProfile,
     result_file: Path,
 ) -> str:
+    """Build the ExtendScript that assembles *imports* into a copy of the template.
+
+    Parameters
+    ----------
+    template : Path
+        The template ``.aep`` to open.
+    out_aep : Path
+        Where the assembled project is saved.
+    imports : list of ImportItem
+        Files to import and the bins they belong in.
+    profile : ProjectProfile
+        The active project profile.
+    result_file : Path
+        File the script writes its outcome to (AE returns only a status code).
+
+    Returns
+    -------
+    str
+        The ready-to-run ``.jsx`` source.
+    """
     payload = [
         {"path": str(i.path), "bin": i.bin, "asComp": bool(i.as_comp)}
         for i in imports
@@ -114,6 +136,7 @@ def build_ae_script(
 
 
 def describe(out_aep: Path, imports: List[ImportItem]) -> str:
+    """Return a human-readable preview of the assembly (for dry-run logging)."""
     lines = [f"AE assembly -> {out_aep}"]
     for i in imports:
         lines.append(f"    import [{i.bin}] {i.label or i.path.name}")
@@ -123,6 +146,7 @@ def describe(out_aep: Path, imports: List[ImportItem]) -> str:
 def run_assembly(
     template: Path, out_aep: Path, imports: List[ImportItem], profile: ProjectProfile
 ) -> str:
+    """Build and run the assembly script in After Effects; return its result."""
     result_file = es.SCRIPT_DIR / f"assemble_{out_aep.stem}.result.txt"
     if result_file.exists():
         result_file.unlink()

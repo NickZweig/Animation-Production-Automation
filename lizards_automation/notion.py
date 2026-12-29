@@ -44,6 +44,8 @@ def normalize_database_id(raw: str) -> str:
 
 @dataclass
 class NotionRow:
+    """One tracker row: the raw shot code, its parts, BGs and comp statuses."""
+
     shot_raw: str
     base_code: str
     asset_letter: Optional[str]
@@ -72,10 +74,13 @@ def _plain_text(prop: dict) -> Optional[str]:
 
 
 def _checkbox(prop: dict) -> bool:
+    """Return the boolean value of a Notion checkbox property."""
     return bool(prop and prop.get("type") == "checkbox" and prop.get("checkbox"))
 
 
 class NotionClient:
+    """Read-only Notion client for the Lizards tracker (query + parse rows)."""
+
     def __init__(
         self,
         token: str,
@@ -84,6 +89,26 @@ class NotionClient:
         notion_version: str = NOTION_VERSION,
         timeout: int = 20,
     ):
+        """Create a client for one database.
+
+        Parameters
+        ----------
+        token : str
+            The Notion integration token.
+        database_id : str
+            The database id or URL (normalised internally).
+        fields : NotionFieldMap, optional
+            Property-name mapping for this project.
+        notion_version : str, optional
+            The ``Notion-Version`` header to send.
+        timeout : int, optional
+            Per-request timeout in seconds.
+
+        Raises
+        ------
+        NotionError
+            If the token or database id is empty.
+        """
         if not token:
             raise NotionError("No Notion token configured.")
         if not database_id:
@@ -104,6 +129,7 @@ class NotionClient:
 
     # ----- low level -------------------------------------------------------
     def _query_all(self) -> List[dict]:
+        """Return every page in the database, following pagination."""
         results: List[dict] = []
         payload: dict = {"page_size": 100}
         url = f"{NOTION_API}/databases/{self.database_id}/query"
@@ -123,6 +149,7 @@ class NotionClient:
 
     @staticmethod
     def _error_message(resp: requests.Response) -> str:
+        """Turn a failed API response into an actionable error message."""
         try:
             msg = resp.json().get("message") or resp.text
         except ValueError:
@@ -138,6 +165,7 @@ class NotionClient:
 
     # ----- public ----------------------------------------------------------
     def test_connection(self) -> str:
+        """Return a one-line summary confirming the database is reachable."""
         try:
             resp = self.session.get(
                 f"{NOTION_API}/databases/{self.database_id}", timeout=self.timeout
@@ -152,6 +180,7 @@ class NotionClient:
         return f"Connected to Notion database: {title or self.database_id}"
 
     def _split_bgs(self, text: Optional[str]) -> List[str]:
+        """Split a BG cell into tokens, stripping whitespace within each."""
         if not text:
             return []
         # Remove internal whitespace too, so a typo like "BG_ 08" matches the
@@ -164,6 +193,7 @@ class NotionClient:
         return out
 
     def fetch_rows(self) -> List[NotionRow]:
+        """Query the database and return a parsed :class:`NotionRow` per shot."""
         f = self.fields
         rows: List[NotionRow] = []
         for page in self._query_all():

@@ -82,7 +82,10 @@ class LogBridge(QObject):
 
 
 class MainWindow(QMainWindow):
+    """The Production Manager main window: shots, the plan, and the log."""
+
     def __init__(self, config: Optional[CoreConfig] = None):
+        """Build the window and engine, then invite the user to refresh."""
         super().__init__()
         self.setWindowTitle("Lizards Production Manager")
         self.resize(1280, 860)
@@ -102,11 +105,13 @@ class MainWindow(QMainWindow):
 
     # ----- construction ---------------------------------------------------
     def _build_toolbar(self) -> None:
+        """Create the top toolbar (Open/Refresh/Settings/Applications)."""
         bar = QToolBar("Main")
         bar.setMovable(False)
         self.addToolBar(bar)
 
         def _tip(action: QAction, text: str) -> None:
+            """Set *text* as both the tooltip and status tip of *action*."""
             action.setToolTip(text)
             action.setStatusTip(text)
 
@@ -135,6 +140,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.project_label)
 
     def _build_body(self) -> None:
+        """Build the central layout: shots table, plan panel and log view."""
         splitter = QSplitter(Qt.Orientation.Vertical)
 
         # --- shots ---------------------------------------------------------
@@ -246,6 +252,7 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _wrap(title: str, widget: QWidget) -> QWidget:
+        """Return *widget* wrapped in a titled container for the splitter."""
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.setContentsMargins(8, 6, 8, 6)
@@ -259,20 +266,25 @@ class MainWindow(QMainWindow):
 
     # ----- helpers --------------------------------------------------------
     def _log(self, message: str) -> None:
+        """Append a line to the log view (thread-safe via the bridge signal)."""
         self.bridge.message.emit(message)
 
     def _append_log(self, message: str) -> None:
+        """Slot that writes a message into the log widget on the UI thread."""
         self.log_view.appendPlainText(message)
 
     def _update_project_label(self) -> None:
+        """Refresh the toolbar label showing the current project root."""
         root = self.manager.config.project_root or "(no project selected)"
         self.project_label.setText(f"   {root}")
 
     def _busy(self, busy: bool) -> None:
+        """Enable/disable the Refresh and Apply controls while work runs."""
         self.refresh_action.setEnabled(not busy)
         self.apply_button.setEnabled(not busy and bool(self.plan and self.plan.actions))
 
     def selected_codes(self) -> Optional[List[str]]:
+        """Shot codes selected in the table, or ``None`` unless the limit box is on."""
         if not self.limit_box.isChecked():
             return None
         rows = {index.row() for index in self.shot_table.selectedIndexes()}
@@ -285,6 +297,7 @@ class MainWindow(QMainWindow):
 
     # ----- actions --------------------------------------------------------
     def choose_project(self) -> None:
+        """Prompt for the production root, save it, and refresh."""
         start = self.manager.config.project_root or str(Path.home())
         chosen = QFileDialog.getExistingDirectory(self, "Select the production root", start)
         if not chosen:
@@ -295,6 +308,7 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def open_settings(self) -> None:
+        """Open the settings dialog and apply any changes the user saves."""
         dialog = SettingsDialog(self.manager.config, self.manager.profile, self)
         if dialog.exec():
             dialog.apply_to_config()
@@ -303,12 +317,14 @@ class MainWindow(QMainWindow):
             self._log("Settings saved.")
 
     def show_apps(self) -> None:
+        """Show which creative applications are installed, in a message box."""
         lines = [info.describe() for info in probe_all()]
         lines.append("")
         lines.append(harmony_availability().message)
         QMessageBox.information(self, "Creative applications", "\n".join(lines))
 
     def refresh(self) -> None:
+        """Re-scan the project and tracker on a worker thread."""
         if not self.manager.config.project_root:
             self.choose_project()
             return
@@ -321,17 +337,20 @@ class MainWindow(QMainWindow):
         )
 
     def _on_refreshed(self, _states) -> None:
+        """Slot: repopulate the shots table after a successful refresh."""
         self._populate_shots()
         self._busy(False)
         if self.manager.notion_error:
             self._log(f"Notion: {self.manager.notion_error}")
 
     def _on_error(self, message: str) -> None:
+        """Slot: report a background-job failure in the log and a dialog."""
         self._busy(False)
         self._log(f"ERROR: {message}")
         QMessageBox.critical(self, "Error", message)
 
     def _populate_shots(self) -> None:
+        """Fill the shots table from the manager's current states."""
         stages = self.manager.profile.derivable_stages()
         headers = ["Shot", "Where", "Tracker"] + [s.label for s in stages]
         table = self.shot_table
@@ -362,6 +381,7 @@ class MainWindow(QMainWindow):
         table.resizeColumnsToContents()
 
     def build_plan(self, phase: str) -> None:
+        """Build the plan for *phase* on a worker thread (changes nothing)."""
         if not self.manager.states:
             self._log("Nothing scanned yet -- refreshing first.")
             self.refresh()
@@ -371,6 +391,7 @@ class MainWindow(QMainWindow):
         rename = self.rename_box.isChecked()
 
         def job():
+            """Build the requested plan for the worker thread."""
             if phase == "create":
                 return self.manager.plan_create(seed_templates=seed, only=only)
             if phase == "organise":
@@ -384,6 +405,7 @@ class MainWindow(QMainWindow):
         self.runner.start(job, on_done=self._on_planned, on_error=self._on_error)
 
     def _on_planned(self, plan: Plan) -> None:
+        """Slot: show a freshly built plan and report its totals."""
         self.plan = plan
         self._populate_plan()
         self._busy(False)
@@ -394,6 +416,7 @@ class MainWindow(QMainWindow):
         )
 
     def _populate_plan(self) -> None:
+        """Fill the actions tree, notes and warnings tabs from the current plan."""
         tree = self.action_tree
         tree.clear()
         self.notes_list.clear()
@@ -426,23 +449,28 @@ class MainWindow(QMainWindow):
         self.apply_button.setEnabled(bool(self.plan.actions))
 
     def _iter_items(self):
+        """Yield each ``(tree item, Action)`` pair in the actions tree."""
         for index in range(self.action_tree.topLevelItemCount()):
             item = self.action_tree.topLevelItem(index)
             yield item, item.data(0, Qt.ItemDataRole.UserRole)
 
     def _set_all(self, checked: bool) -> None:
+        """Tick or un-tick every proposed action."""
         for item, _action in self._iter_items():
             item.setCheckState(0, _check_state(checked))
 
     def _select_safe_only(self) -> None:
+        """Tick only the safe (additive) actions; un-tick the rest."""
         for item, action in self._iter_items():
             item.setCheckState(0, _check_state(action.risk == RISK_SAFE))
 
     def _sync_selection(self) -> None:
+        """Copy the tree's check states back onto each action's ``selected``."""
         for item, action in self._iter_items():
             action.selected = item.checkState(0) == Qt.CheckState.Checked
 
     def apply_plan(self) -> None:
+        """Confirm, then apply the ticked actions for real on a worker thread."""
         if self.plan is None:
             return
         self._sync_selection()
@@ -490,6 +518,7 @@ class MainWindow(QMainWindow):
         )
 
     def _on_applied(self, report) -> None:
+        """Slot: report an apply run's result and re-scan to reflect it."""
         self._log(f"Applied {report.applied}, failed {report.failed}.")
         if report.journal_path:
             self._log(f"Journal: {report.journal_path}")
@@ -499,6 +528,7 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def undo_last(self) -> None:
+        """Confirm and reverse the most recent applied run from its journal."""
         journal_dir = self.manager.config.journal_dir()
         journals = sorted(journal_dir.glob("journal-*.jsonl")) if journal_dir.is_dir() else []
         if not journals:
@@ -514,6 +544,7 @@ class MainWindow(QMainWindow):
         self._busy(True)
 
         def on_undone(count) -> None:
+            """Slot: report how many actions were undone and re-scan."""
             self._log(f"Undone {count} action(s).")
             self.refresh()
 

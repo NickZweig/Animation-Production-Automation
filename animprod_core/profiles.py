@@ -55,6 +55,8 @@ class StatusValues:
 
 @dataclass
 class NotionFieldMap:
+    """Names of the Notion properties this profile reads shot metadata from."""
+
     shot_prop: str = "Shot#"
     bg_prop: str = "BG"
     bg_animated_prop: str = "BG_animation"
@@ -203,24 +205,31 @@ class ProductionProfile:
 
     # ----- helpers --------------------------------------------------------
     def stage_by_key(self, key: str) -> Optional[Stage]:
+        """Return the stage with the given *key*, or ``None``."""
         return next((s for s in self.stages if s.key == key), None)
 
     def stage_by_prop(self, prop: str) -> Optional[Stage]:
+        """Return the stage mapped to Notion property *prop*, or ``None``."""
         return next((s for s in self.stages if s.notion_prop == prop), None)
 
     def stages_for_folder(self, folder: str) -> List[Stage]:
+        """Return every stage that lives in *folder*."""
         return [s for s in self.stages if s.folder == folder]
 
     def derivable_stages(self) -> List[Stage]:
+        """Stages whose status can be inferred from files on disk."""
         return [s for s in self.stages if s.derive_from_disk and s.evidence_ext]
 
     def shot_folder_name(self, code: str) -> str:
+        """Folder name for shot *code* per this profile's template."""
         return self.shot_folder_template.format(code=code)
 
     def is_ignored_file(self, name: str) -> bool:
+        """Whether a file named *name* should be ignored while scanning."""
         return name in self.ignore_names or name.startswith("._")
 
     def is_ignored_dir(self, name: str) -> bool:
+        """Whether a directory named *name* should be ignored while scanning."""
         if name in self.ignore_dir_names or name in self.ignore_names:
             return True
         return any(name.endswith(suffix) for suffix in self.ignore_dir_suffixes)

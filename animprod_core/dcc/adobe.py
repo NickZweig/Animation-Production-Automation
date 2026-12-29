@@ -21,6 +21,18 @@ from .extendscript import (
 
 
 def probe_photoshop(app_name: str) -> str:
+    """Return the installed Photoshop version by running a one-line script.
+
+    Parameters
+    ----------
+    app_name : str
+        The Photoshop ``.app`` bundle name to drive.
+
+    Returns
+    -------
+    str
+        The reported ``app.version`` string.
+    """
     script = write_script("probe_ps.jsx", "app.version;")
     return run_photoshop(script, app_name, timeout=120)
 

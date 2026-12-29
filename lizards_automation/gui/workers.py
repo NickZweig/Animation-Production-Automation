@@ -16,15 +16,19 @@ from ..scanner import scan_project
 
 
 class ScanWorker(QThread):
+    """Scan the project (and optionally Notion) off the UI thread."""
+
     message = Signal(str)
     finished_ok = Signal(list, str)   # shots, notion_status_message
 
     def __init__(self, project_path: Path, config: AppConfig, parent=None):
+        """Store the project path and config to scan when ``run`` is called."""
         super().__init__(parent)
         self.project_path = project_path
         self.config = config
 
     def run(self):
+        """Query Notion (if a token is set), scan the project, and emit results."""
         notion_index = {}
         notion_msg = "Notion: not queried (no token)."
         proj = self.config.active()
@@ -49,6 +53,8 @@ class ScanWorker(QThread):
 
 
 class PipelineWorker(QThread):
+    """Run the per-shot pipeline over a list of shots off the UI thread."""
+
     message = Signal(str)
     finished_ok = Signal(object)   # List[PipelineResult]
 
@@ -60,6 +66,7 @@ class PipelineWorker(QThread):
         config: AppConfig,
         parent=None,
     ):
+        """Store the shots and settings to process when ``run`` is called."""
         super().__init__(parent)
         self.shots = shots
         self.project_root = project_root
@@ -67,6 +74,7 @@ class PipelineWorker(QThread):
         self.config = config
 
     def run(self):
+        """Run the pipeline for each shot and emit the collected results."""
         results = []
         total = len(self.shots)
         proj = self.config.active()

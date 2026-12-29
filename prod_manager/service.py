@@ -34,6 +34,15 @@ class ProdManager:
     """
 
     def __init__(self, config: Optional[CoreConfig] = None, log: Optional[Logger] = None):
+        """Create an engine from a config and an optional progress logger.
+
+        Parameters
+        ----------
+        config : CoreConfig, optional
+            Settings to use; loaded from disk for ``prod_manager`` if omitted.
+        log : callable, optional
+            Receives human-readable progress lines; silent if omitted.
+        """
         self.config = config or CoreConfig.load("prod_manager")
         self.profile: ProductionProfile = PROFILES.get(
             self.config.profile_name, next(iter(PROFILES.values()))
@@ -99,6 +108,7 @@ class ProdManager:
     # ----- connections ----------------------------------------------------
     @property
     def client(self) -> Optional[NotionClient]:
+        """Lazily-built Notion client, or ``None`` if no token is configured."""
         if self._client is None and self.config.has_notion_token():
             self._client = NotionClient(
                 self.config.resolved_notion_token(), self.config.notion_database_id
@@ -106,11 +116,29 @@ class ProdManager:
         return self._client
 
     def reset_client(self) -> None:
+        """Drop the cached Notion client (e.g. after the token changes)."""
         self._client = None
         self.notion_error = ""
 
     # ----- refresh --------------------------------------------------------
     def refresh(self, with_notion: bool = True) -> Dict[str, ShotState]:
+        """Rescan the project (and optionally Notion) and rebuild shot states.
+
+        Parameters
+        ----------
+        with_notion : bool, optional
+            Also fetch tracker rows from Notion; set ``False`` to work offline.
+
+        Returns
+        -------
+        dict of str to ShotState
+            The rebuilt per-shot states, keyed by shot code.
+
+        Raises
+        ------
+        ValueError
+            If no project folder is configured.
+        """
         root = self.config.project_root_path()
         if root is None:
             raise ValueError("No project folder selected.")
@@ -139,21 +167,62 @@ class ProdManager:
         return self.states
 
     def ensure_scanned(self) -> None:
+        """Scan the project if it has not been scanned yet."""
         if self.scan is None:
             self.refresh()
 
     # ----- plans ----------------------------------------------------------
     def plan_create(self, seed_templates: bool = False, only: Optional[List[str]] = None) -> Plan:
+        """Propose the folders (and optional template files) to create.
+
+        Parameters
+        ----------
+        seed_templates : bool, optional
+            Also propose seeding template files.
+        only : list of str, optional
+            Limit the plan to these shot codes.
+
+        Returns
+        -------
+        Plan
+            The scaffold plan.
+        """
         self.ensure_scanned()
         assert self.scan is not None  # ensure_scanned populates it
         return plan_scaffold(self.states, self.scan, self.profile, seed_templates, only)
 
     def plan_organise(self, rename: bool = True, only: Optional[List[str]] = None) -> Plan:
+        """Propose moves/renames that tidy files into the right folders.
+
+        Parameters
+        ----------
+        rename : bool, optional
+            Include rename proposals as well as moves.
+        only : list of str, optional
+            Limit the plan to these shot codes.
+
+        Returns
+        -------
+        Plan
+            The organise plan.
+        """
         self.ensure_scanned()
         assert self.scan is not None  # ensure_scanned populates it
         return plan_organize(self.scan, self.profile, rename, only)
 
     def plan_update(self, only: Optional[List[str]] = None) -> Plan:
+        """Propose tracker-status updates derived from what is on disk.
+
+        Parameters
+        ----------
+        only : list of str, optional
+            Limit the plan to these shot codes.
+
+        Returns
+        -------
+        Plan
+            The sync plan, or a warning-only plan if no tracker rows loaded.
+        """
         self.ensure_scanned()
         if not self.rows:
             plan = Plan()
@@ -175,6 +244,7 @@ class ProdManager:
 
     # ----- apply ----------------------------------------------------------
     def build_registry(self) -> ExecutorRegistry:
+        """Build the executor registry (file ops, plus Notion if a token is set)."""
         registry = register_file_executors(ExecutorRegistry())
         client = self.client
         if client is not None:

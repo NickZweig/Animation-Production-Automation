@@ -30,6 +30,7 @@ def project_files(folder: Path) -> List[Path]:
 
 
 def latest_project(folder: Path, project_token: Optional[str] = None) -> Optional[Path]:
+    """Highest-version ``.tvpp`` in *folder*, or ``None`` if there are none."""
     return highest_version_file(project_files(folder), project_token)
 
 

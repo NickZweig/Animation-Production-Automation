@@ -6,6 +6,7 @@ import sys
 
 
 def main() -> int:
+    """Dispatch to the GUI when the first argument is ``gui``, else the CLI."""
     if len(sys.argv) > 1 and sys.argv[1] == "gui":
         from .gui.app import run
         return run(sys.argv[2:])

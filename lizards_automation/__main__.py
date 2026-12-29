@@ -13,6 +13,7 @@ from .gui.main_window import MainWindow
 
 
 def main() -> int:
+    """Launch the Lizards Automation window and run the Qt event loop."""
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     icon_path = Path(__file__).parent / "appicon.png"

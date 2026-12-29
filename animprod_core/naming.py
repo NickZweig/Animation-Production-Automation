@@ -67,10 +67,12 @@ class ParsedName:
 
     @property
     def is_frame(self) -> bool:
+        """Whether this name carries a frame number."""
         return self.frame is not None
 
     @property
     def has_shot(self) -> bool:
+        """Whether this name identifies a shot (modern or legacy form)."""
         return self.shot_code is not None or self.numeric_code is not None
 
     def matches(self, code: str) -> bool:
@@ -83,6 +85,7 @@ class ParsedName:
         return False
 
     def describe(self) -> str:
+        """Return a short human summary of the parsed name's components."""
         bits = []
         if self.shot_code:
             bits.append(f"shot {self.shot_code}{self.asset_letter or ''}")

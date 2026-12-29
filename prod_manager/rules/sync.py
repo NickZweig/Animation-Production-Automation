@@ -38,6 +38,27 @@ def plan_sync(
     client: Optional[NotionClient] = None,
     only_codes: Optional[List[str]] = None,
 ) -> Plan:
+    """Propose tracker-status updates for stages whose disk evidence disagrees.
+
+    Only derivable stages are considered, and tracker claims with no file
+    behind them are reported as notes rather than acted on.
+
+    Parameters
+    ----------
+    states : dict of str to ShotState
+        The joined disk/tracker state per shot code.
+    profile : ProductionProfile
+        Supplies the derivable stages and status vocabulary.
+    client : animprod_core.notion.NotionClient, optional
+        Used to validate option values before proposing a write.
+    only_codes : list of str, optional
+        Limit the plan to these shot codes.
+
+    Returns
+    -------
+    Plan
+        The proposed ``notion_set`` actions plus review notes.
+    """
     plan = Plan()
     codes = sorted(states) if only_codes is None else sorted(only_codes)
 
@@ -96,6 +117,11 @@ def _propose(
     client: Optional[NotionClient],
     plan: Plan,
 ) -> Optional[Action]:
+    """Return a ``notion_set`` action for one row/stage, or ``None`` if in sync.
+
+    Proposes advancing a stage to ``done``/``in_progress`` based on disk
+    evidence, skipping rows already in a terminal status.
+    """
     status = profile.status
     current = row.get(stage.notion_prop)
     if current in status.terminal:

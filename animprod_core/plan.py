@@ -60,15 +60,18 @@ class Action:
     error: str = ""
 
     def __post_init__(self) -> None:
+        """Deselect destructive actions by default (opt-in, never opt-out)."""
         # Destructive work is opt-in, never opt-out.
         if self.risk == RISK_DESTRUCTIVE:
             self.selected = False
 
     @property
     def is_pending(self) -> bool:
+        """Whether this action has not yet been applied, failed or skipped."""
         return self.status == STATUS_PENDING
 
     def to_json(self) -> Dict:
+        """Return the action as a plain ``dict`` (for journals / JSON output)."""
         return asdict(self)
 
 
@@ -81,30 +84,37 @@ class Plan:
     notes: List[str] = field(default_factory=list)
 
     def add(self, action: Action) -> Action:
+        """Append *action* to the plan and return it."""
         self.actions.append(action)
         return action
 
     def extend(self, actions: Iterable[Action]) -> None:
+        """Append several actions to the plan."""
         self.actions.extend(actions)
 
     def warn(self, message: str) -> None:
+        """Record a warning raised while building the plan."""
         self.warnings.append(message)
 
     def note(self, message: str) -> None:
+        """Record a note for human review (no action proposed)."""
         self.notes.append(message)
 
     # ----- views ----------------------------------------------------------
     @property
     def selected_actions(self) -> List[Action]:
+        """The pending actions currently selected to be applied."""
         return [a for a in self.actions if a.selected and a.is_pending]
 
     def by_shot(self) -> Dict[str, List[Action]]:
+        """Group the actions by their shot code (``""`` = project-level)."""
         groups: Dict[str, List[Action]] = {}
         for action in self.actions:
             groups.setdefault(action.shot, []).append(action)
         return groups
 
     def counts_by_kind(self) -> Dict[str, int]:
+        """Return a count of actions keyed by their kind."""
         counts: Dict[str, int] = {}
         for action in self.actions:
             counts[action.kind] = counts.get(action.kind, 0) + 1
@@ -118,9 +128,11 @@ class Plan:
         )
 
     def __len__(self) -> int:
+        """Number of actions in the plan."""
         return len(self.actions)
 
     def __bool__(self) -> bool:
+        """Truthy when the plan has at least one action."""
         return bool(self.actions)
 
 
@@ -133,17 +145,22 @@ class ExecutorRegistry:
     """
 
     def __init__(self) -> None:
+        """Create an empty registry."""
         self._executors: Dict[str, Callable[[Action], object]] = {}
 
     def register(self, kind: str, executor: Callable[[Action], object]) -> None:
+        """Register *executor* as the handler for actions of *kind*."""
         self._executors[kind] = executor
 
     def get(self, kind: str) -> Optional[Callable[[Action], object]]:
+        """Return the executor for *kind*, or ``None`` if none is registered."""
         return self._executors.get(kind)
 
 
 @dataclass
 class ApplyReport:
+    """Tally of an :func:`apply_plan` run: applied/failed/skipped and the journal."""
+
     applied: int = 0
     failed: int = 0
     skipped: int = 0
@@ -152,6 +169,7 @@ class ApplyReport:
 
     @property
     def total(self) -> int:
+        """Total number of actions accounted for."""
         return self.applied + self.failed + self.skipped
 
 
@@ -171,6 +189,7 @@ def apply_plan(
     """
 
     def emit(message: str) -> None:
+        """Forward a progress line to *log* if one was supplied."""
         if log:
             log(message)
 

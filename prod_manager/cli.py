@@ -63,6 +63,7 @@ def _report_payload(report: ApplyReport) -> Dict:
 
 
 def _build(manager: ProdManager, phase: str, args) -> Plan:
+    """Build the plan for *phase* (create/organise/update/all) from *args*."""
     only = args.shot or None
     if phase == "create":
         return manager.plan_create(seed_templates=args.seed, only=only)
@@ -76,6 +77,7 @@ def _build(manager: ProdManager, phase: str, args) -> Plan:
 
 
 def _print_plan(plan: Plan) -> None:
+    """Print a plan for human review: warnings, grouped actions and notes."""
     if plan.warnings:
         print("\nWarnings")
         for warning in plan.warnings:
@@ -102,6 +104,7 @@ def _print_plan(plan: Plan) -> None:
 
 
 def cmd_status(manager: ProdManager, args) -> int:
+    """Print each shot's tracker status and file counts. Returns an exit code."""
     manager.refresh()
     profile = manager.profile
     states = manager.states
@@ -143,6 +146,7 @@ def cmd_status(manager: ProdManager, args) -> int:
 
 
 def cmd_plan(manager: ProdManager, args) -> int:
+    """Print what the given phase would do, changing nothing. Returns an exit code."""
     manager.refresh()
     plan = _build(manager, args.phase, args)
     if args.json:
@@ -154,6 +158,7 @@ def cmd_plan(manager: ProdManager, args) -> int:
 
 
 def cmd_apply(manager: ProdManager, args) -> int:
+    """Apply the plan for real, but only with ``--yes``. Returns an exit code."""
     manager.refresh()
     plan = _build(manager, args.phase, args)
     if args.safe_only:
@@ -194,6 +199,7 @@ def cmd_apply(manager: ProdManager, args) -> int:
 
 
 def cmd_undo(manager: ProdManager, args) -> int:
+    """Reverse a previously applied run from its journal. Returns an exit code."""
     log = None if args.json else print
     count = undo_journal(Path(args.journal), log=log)
     if args.json:
@@ -278,6 +284,7 @@ def cmd_notion_doctor(manager: ProdManager, args) -> int:
 
 
 def cmd_apps(manager: ProdManager, args) -> int:
+    """Report which creative apps are installed. Returns an exit code."""
     probes = probe_all()
     harmony = harmony_availability()
     if args.json:
@@ -304,6 +311,7 @@ def cmd_apps(manager: ProdManager, args) -> int:
 
 
 def cmd_config(manager: ProdManager, args) -> int:
+    """Show or set stored settings, then print them. Returns an exit code."""
     config = manager.config
     if args.project:
         config.project_root = str(Path(args.project).expanduser().resolve())
@@ -334,6 +342,18 @@ def cmd_config(manager: ProdManager, args) -> int:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    """Parse arguments and dispatch to the chosen command.
+
+    Parameters
+    ----------
+    argv : list of str, optional
+        Arguments to parse; defaults to ``sys.argv``.
+
+    Returns
+    -------
+    int
+        The chosen command's exit code.
+    """
     parser = argparse.ArgumentParser(
         prog="prod_manager",
         description="Notion-driven creation, organisation and tracking of "

@@ -33,6 +33,7 @@ def bg_folder(bg_library: Path, bg_name: str) -> Optional[Path]:
 
 
 def _images_in(folder: Path) -> List[Path]:
+    """Return the image files directly inside *folder*."""
     return [
         p
         for p in folder.iterdir()
@@ -83,6 +84,7 @@ def resolve_bg_psd(
 
 # --- legacy flat fallback -------------------------------------------------
 def _digits(text: str) -> Optional[str]:
+    """Return the first run of digits in *text* as an int-normalised string."""
     m = re.search(r"(\d+)", text)
     return str(int(m.group(1))) if m else None
 
@@ -90,6 +92,22 @@ def _digits(text: str) -> Optional[str]:
 def _lenient_flat(
     bg_library: Path, bg_name: str, profile: ProjectProfile
 ) -> Optional[Path]:
+    """Best-effort fallback: find a BG image anywhere under a flat library.
+
+    Parameters
+    ----------
+    bg_library : Path
+        Root of the shared BG library.
+    bg_name : str
+        The BG name from Notion to match.
+    profile : ProjectProfile
+        Current project profile (unused here but kept for signature parity).
+
+    Returns
+    -------
+    Path or None
+        The single confident match, or ``None`` if zero/ambiguous.
+    """
     if not bg_library.is_dir():
         return None
     files = [
@@ -102,6 +120,7 @@ def _lenient_flat(
     num = _digits(bg_name)
 
     def matches(p: Path) -> bool:
+        """Whether file *p* plausibly corresponds to the wanted BG."""
         stem = p.stem.lower()
         if name_l and name_l in stem:
             return True
