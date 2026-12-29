@@ -36,6 +36,7 @@ class Asset:
 
     @property
     def has_frames(self) -> bool:
+        """Whether this asset has any importable still frames."""
         return bool(self.frames)
 
 
@@ -69,6 +70,7 @@ class Shot:
 
     @property
     def state(self) -> ShotState:
+        """Overall shot state: done if composited, else queued/needs/idle."""
         if self.has_aep:
             return ShotState.DONE
         if self.notion.queued:
@@ -94,4 +96,5 @@ class Shot:
 
     @property
     def display_name(self) -> str:
+        """The shot's folder name, for display in the UI."""
         return self.folder.name

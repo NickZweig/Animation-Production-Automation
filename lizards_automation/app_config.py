@@ -59,11 +59,14 @@ class Project:
         return os.environ.get("NOTION_TOKEN", "").strip() or self.notion_token.strip()
 
     def has_notion_token(self) -> bool:
+        """Whether a Notion token is available (env or stored)."""
         return bool(self.resolved_notion_token())
 
 
 @dataclass
 class AppConfig:
+    """All persisted app state: the projects, the active one, and dry-run."""
+
     projects: List[Project] = field(default_factory=list)
     active_project: str = ""   # name of the active project
     # When True the pipeline only logs what it would do (no Adobe scripting).
@@ -71,21 +74,25 @@ class AppConfig:
 
     # ----- active project --------------------------------------------------
     def active(self) -> Optional[Project]:
+        """Return the active project (or the first, or ``None`` if none)."""
         for p in self.projects:
             if p.name == self.active_project:
                 return p
         return self.projects[0] if self.projects else None
 
     def set_active(self, name: str) -> None:
+        """Make the project named *name* active, if it exists."""
         if any(p.name == name for p in self.projects):
             self.active_project = name
 
     def add_project(self, project: Project) -> None:
+        """Add *project*, making it active if there was no active project."""
         self.projects.append(project)
         if not self.active_project:
             self.active_project = project.name
 
     def remove_project(self, name: str) -> None:
+        """Remove the project named *name*, reselecting an active one if needed."""
         self.projects = [p for p in self.projects if p.name != name]
         if self.active_project == name:
             self.active_project = self.projects[0].name if self.projects else ""
@@ -93,6 +100,7 @@ class AppConfig:
     # ----- persistence -----------------------------------------------------
     @classmethod
     def load(cls) -> "AppConfig":
+        """Load the config, migrating the legacy single-project schema if needed."""
         if not CONFIG_PATH.exists():
             return cls()
         try:
@@ -127,6 +135,7 @@ class AppConfig:
         )
 
     def save(self) -> None:
+        """Write the config to disk as JSON, chmod 600 (it holds tokens)."""
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         CONFIG_PATH.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
         # Tokens are secrets; keep the file owner-only.

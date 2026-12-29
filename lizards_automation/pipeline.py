@@ -23,6 +23,8 @@ LogFn = Callable[[str], None]
 
 @dataclass
 class PipelineResult:
+    """Outcome of running the pipeline on one shot: artefacts and any errors."""
+
     shot: str
     skipped: bool = False
     success: bool = False
@@ -35,6 +37,7 @@ class PipelineResult:
 def _template_path(
     project_root: Path, config_override: str, profile: ProjectProfile
 ) -> Path:
+    """Resolve the AE template path: the override if set, else the profile default."""
     if config_override:
         return Path(config_override)
     return project_root / profile.ae_template_relpath
@@ -53,6 +56,35 @@ def run_pipeline(
     bg_to_psd_enabled: bool = True,
     ae_assembly_enabled: bool = True,
 ) -> PipelineResult:
+    """Run the roto -> BG-to-PSD -> AE-assembly pipeline for one shot.
+
+    Idempotent and dry-run by default: with ``dry_run=True`` it only logs what
+    it would do. Each stage can be turned off via its ``*_enabled`` flag.
+
+    Parameters
+    ----------
+    shot : Shot
+        The shot to process.
+    project_root : Path
+        The production root the shot lives under.
+    bg_library_path : Path or None
+        Root of the shared BG library, if available.
+    ae_template_override : str, optional
+        Explicit AE template path; falls back to the profile default.
+    dry_run : bool, optional
+        Log actions without running Adobe scripting.
+    profile : ProjectProfile, optional
+        The project profile to use.
+    log : callable, optional
+        Receives progress lines.
+    roto_enabled, bg_to_psd_enabled, ae_assembly_enabled : bool, optional
+        Enable or skip each pipeline stage.
+
+    Returns
+    -------
+    PipelineResult
+        What was produced (PSDs, the AEP) plus any warnings or error.
+    """
     result = PipelineResult(shot=shot.display_name)
     tag = "[DRY RUN] " if dry_run else ""
     log(f"{tag}=== {shot.display_name} ({shot.base_code}) ===")

@@ -23,6 +23,7 @@ def find_shots_root(project_path: Path, profile: ProjectProfile) -> Optional[Pat
     shot_re = re.compile(profile.shot_folder_regex)
 
     def has_shots(d: Path) -> bool:
+        """Whether directory *d* contains any shot-named subfolders."""
         return d.is_dir() and any(
             shot_re.match(c.name) for c in d.iterdir() if c.is_dir()
         )
@@ -54,6 +55,22 @@ def _collect_frames(asset_dir: Path, profile: ProjectProfile) -> List[Path]:
 
 
 def _scan_assets(shot_folder: Path, base_code: str, profile: ProjectProfile) -> List[Asset]:
+    """Collect the roto source assets (and their frames) for one shot.
+
+    Parameters
+    ----------
+    shot_folder : Path
+        The shot's folder on disk.
+    base_code : str
+        The shot's base code.
+    profile : ProjectProfile
+        Supplies the roto source subfolder and code pattern.
+
+    Returns
+    -------
+    list of Asset
+        One asset per roto subfolder; empty if the roto root is missing.
+    """
     roto_root = shot_folder / profile.roto_source_subfolder
     if not roto_root.is_dir():
         return []
@@ -73,6 +90,7 @@ def _scan_assets(shot_folder: Path, base_code: str, profile: ProjectProfile) -> 
 
 
 def _has_composite_aep(shot_folder: Path, profile: ProjectProfile) -> bool:
+    """Whether the shot's composite subfolder already holds an ``.aep``."""
     comp = shot_folder / profile.composite_subfolder
     if not comp.is_dir():
         return False

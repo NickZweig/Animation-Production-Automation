@@ -87,6 +87,7 @@ work.close(SaveOptions.DONOTSAVECHANGES);
 
 
 def build_roto_script(frames: List[Path], out_psd: Path, profile: ProjectProfile) -> str:
+    """Build the roto ExtendScript that stacks *frames* and runs the roto action."""
     return (
         _ROTO_JS.replace("__FRAMES__", es.js_array(str(p) for p in frames))
         .replace("__OUT__", es.js_string(str(out_psd)))
@@ -96,6 +97,7 @@ def build_roto_script(frames: List[Path], out_psd: Path, profile: ProjectProfile
 
 
 def describe(frames: List[Path], out_psd: Path) -> str:
+    """Return a one-line preview of the roto step (for dry-run logging)."""
     return (
         f"roto: {len(frames)} frame(s) -> {out_psd.name} "
         f"(in {out_psd.parent.name}/)"
@@ -126,12 +128,14 @@ doc.close(SaveOptions.DONOTSAVECHANGES);
 
 
 def build_image_to_psd_script(source: Path, out_psd: Path) -> str:
+    """Build the ExtendScript that saves *source* as a PSD (no action applied)."""
     return _TO_PSD_JS.replace("__SRC__", es.js_string(str(source))).replace(
         "__OUT__", es.js_string(str(out_psd))
     )
 
 
 def describe_image_to_psd(source: Path, out_psd: Path) -> str:
+    """Return a one-line preview of the BG-to-PSD step (for dry-run logging)."""
     return f"bg->psd: {source.name} -> {out_psd.name} (in {out_psd.parent.name}/)"
 
 
