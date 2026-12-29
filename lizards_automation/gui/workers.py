@@ -8,6 +8,7 @@ from typing import List, Optional
 from PySide6.QtCore import QThread, Signal
 
 from ..app_config import AppConfig
+from ..edit_pipeline import run_edit_export
 from ..models import Shot
 from ..notion import NotionClient, NotionError
 from ..pipeline import run_pipeline
@@ -94,6 +95,50 @@ class PipelineWorker(QThread):
                     roto_enabled=proj.roto_enabled if proj else True,
                     bg_to_psd_enabled=proj.bg_to_psd_enabled if proj else True,
                     ae_assembly_enabled=proj.ae_assembly_enabled if proj else True,
+                )
+            )
+        self.finished_ok.emit(results)
+
+
+class EditExportWorker(QThread):
+    """Render the edit MP4 for each ready-for-edit shot off the UI thread.
+
+    Runs the edit-export process (issue #11, render step) over a list of shots,
+    honouring the Dry Run setting, and emits the collected results.
+    """
+
+    message = Signal(str)
+    finished_ok = Signal(object)   # List[EditExportResult]
+
+    def __init__(self, shots: List[Shot], config: AppConfig, parent=None):
+        """Store the shots and settings to export when ``run`` is called.
+
+        Parameters
+        ----------
+        shots : list of Shot
+            The shots to render for the edit.
+        config : AppConfig
+            Supplies the Dry Run flag.
+        parent : QObject, optional
+            Owning Qt object.
+        """
+        super().__init__(parent)
+        self.shots = shots
+        self.config = config
+
+    def run(self):
+        """Render each shot's edit MP4 and emit the collected results."""
+        results = []
+        total = len(self.shots)
+        for i, shot in enumerate(self.shots, 1):
+            if total > 1:
+                self.message.emit(f"########## [{i}/{total}] {shot.display_name} ##########")
+            results.append(
+                run_edit_export(
+                    shot,
+                    dry_run=self.config.dry_run,
+                    profile=DEFAULT_PROFILE,
+                    log=self.message.emit,
                 )
             )
         self.finished_ok.emit(results)

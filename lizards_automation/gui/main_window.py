@@ -39,7 +39,7 @@ from ..models import CompStatus, Shot, ShotState
 from ..notion import normalize_database_id
 from ..project_profile import DEFAULT_PROFILE
 from .projects_dialog import ManageProjectsDialog
-from .workers import PipelineWorker, ScanWorker
+from .workers import EditExportWorker, PipelineWorker, ScanWorker
 
 _STATE_COLORS = {
     ShotState.DONE: "#9e9e9e",
@@ -88,6 +88,7 @@ class MainWindow(QMainWindow):
         self._sort_desc: bool = False  # …ascending => Ready for Comp on top
         self._scan_worker: Optional[ScanWorker] = None
         self._pipe_worker: Optional[PipelineWorker] = None
+        self._edit_worker: Optional[EditExportWorker] = None
 
         self.setWindowTitle(f"{APP_NAME} v{__version__}")
         self.resize(1160, 720)
@@ -158,6 +159,12 @@ class MainWindow(QMainWindow):
         self.run_action = add("Run Checked / Selected", self.on_run_selected,
                               "Run the pipeline on the checked shots (or the selected row).")
         self.run_action.setEnabled(False)
+        self.edit_action = add(
+            "Render for Edit", self.on_render_for_edit,
+            "Render the edit MP4 for checked shots flagged READY FOR EDIT in "
+            "Notion (After Effects main comp -> Exports/). Premiere import is "
+            "not part of this step yet.")
+        self.edit_action.setEnabled(False)
         tb.addSeparator()
         add("Open Notion", self.on_open_notion,
             "Open this project's Notion tracker in your browser.")
@@ -445,6 +452,7 @@ class MainWindow(QMainWindow):
             return
         self.scan_action.setEnabled(False)
         self.run_action.setEnabled(False)
+        self.edit_action.setEnabled(False)
         self._scan_worker = ScanWorker(root, self.config, self)
         self._scan_worker.message.connect(self.log)
         self._scan_worker.finished_ok.connect(self._on_scan_done)
@@ -614,9 +622,10 @@ class MainWindow(QMainWindow):
         return rows[0].row() if rows else -1
 
     def _on_selection_changed(self):
-        """Enable the Run action when there is a checked or highlighted target."""
+        """Enable the Run / Render actions when there is a checked or highlighted target."""
         has_target = bool(self._checked) or 0 <= self._selected_row() < len(self._visible)
         self.run_action.setEnabled(has_target)
+        self.edit_action.setEnabled(has_target)
 
     def _table_menu(self, pos):
         """Show the right-click context menu for the shot under *pos*."""
@@ -669,6 +678,7 @@ class MainWindow(QMainWindow):
                 return
 
         self.run_action.setEnabled(False)
+        self.edit_action.setEnabled(False)
         self.scan_action.setEnabled(False)
         self.log(f"Running pipeline on {len(targets)} shot(s)…")
         self._pipe_worker = PipelineWorker(targets, root, self._bg_library(), self.config, self)
@@ -679,6 +689,7 @@ class MainWindow(QMainWindow):
     def _on_pipeline_done(self, results):
         """Slot: log the per-shot pipeline outcomes and re-enable the controls."""
         self.run_action.setEnabled(True)
+        self.edit_action.setEnabled(True)
         self.scan_action.setEnabled(True)
         if not isinstance(results, list):
             results = [results]
@@ -704,3 +715,80 @@ class MainWindow(QMainWindow):
             self.on_scan()
         else:
             self._apply_sort()
+
+    def on_render_for_edit(self):
+        """Render the edit MP4 for the checked shots (or the highlighted row).
+
+        Honours Dry Run (plan-only). Shots not flagged ``READY FOR EDIT`` in
+        Notion are skipped with a warning by the export process. Only the
+        After Effects render is performed; Premiere import is not part of this
+        step yet (issue #11).
+        """
+        targets = self._checked_shots()
+        if not targets:
+            row = self._selected_row()
+            if 0 <= row < len(self._visible):
+                targets = [self._visible[row]]
+        if not targets:
+            return
+        if self._edit_worker and self._edit_worker.isRunning():
+            QMessageBox.information(self, APP_NAME, "An edit render is already in progress.")
+            return
+
+        not_ready = [s for s in targets if not s.ready_for_edit]
+        if not_ready:
+            preview = ", ".join(s.display_name for s in not_ready[:6])
+            self.log(
+                f"Note: {len(not_ready)} shot(s) not flagged "
+                f"{DEFAULT_PROFILE.notion.edit_ready_status_prop} will be skipped: {preview}"
+            )
+
+        if not self.config.dry_run:
+            preview = ", ".join(s.display_name for s in targets[:6])
+            if len(targets) > 6:
+                preview += f", … (+{len(targets) - 6} more)"
+            confirm = QMessageBox.question(
+                self,
+                "Render for Edit (LIVE)",
+                f"Render the edit MP4 for {len(targets)} shot(s)?\n\n{preview}\n\n"
+                "This will drive After Effects and write MP4 files to Exports/.",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if confirm != QMessageBox.Yes:
+                return
+
+        self.run_action.setEnabled(False)
+        self.edit_action.setEnabled(False)
+        self.scan_action.setEnabled(False)
+        self.log(f"Rendering edit MP4 for {len(targets)} shot(s)…")
+        self._edit_worker = EditExportWorker(targets, self.config, self)
+        self._edit_worker.message.connect(self.log)
+        self._edit_worker.finished_ok.connect(self._on_edit_export_done)
+        self._edit_worker.start()
+
+    def _on_edit_export_done(self, results):
+        """Slot: log the per-shot edit-render outcomes and re-enable the controls."""
+        self.run_action.setEnabled(True)
+        self.edit_action.setEnabled(True)
+        self.scan_action.setEnabled(True)
+        if not isinstance(results, list):
+            results = [results]
+        ok = 0
+        for r in results:
+            if r.error:
+                self.log(f"RESULT {r.shot}: FAILED — {r.error}")
+            elif r.skipped:
+                self.log(f"RESULT {r.shot}: skipped (not ready for edit).")
+            else:
+                ok += 1
+                mp4 = r.mp4.name if r.mp4 else "(none)"
+                self.log(
+                    f"RESULT {r.shot}: OK — {mp4}"
+                    + ("" if not self.config.dry_run else " (dry run, not rendered)")
+                )
+            for w in r.warnings:
+                self.log(f"    · {w}")
+        if len(results) > 1:
+            self.log(f"Edit render complete: {ok}/{len(results)} ok, "
+                     f"{sum(1 for r in results if r.error)} failed.")
