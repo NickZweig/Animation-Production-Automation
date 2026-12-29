@@ -43,6 +43,7 @@ def plan_scaffold(
         if not state.on_disk:
             if not state.in_notion:
                 continue
+            assert state.row is not None  # in_notion guarantees a tracker row
             shot_dir = scan.shots_root / profile.shot_folder_name(code)
             plan.add(Action(
                 kind=KIND_MKDIR,
@@ -66,6 +67,7 @@ def plan_scaffold(
                 ))
             continue
 
+        assert state.disk is not None  # on_disk is True past the block above
         for folder in state.disk.missing_folders:
             plan.add(Action(
                 kind=KIND_MKDIR,
@@ -105,6 +107,7 @@ def _plan_template_seeds(
             state = states.get(code)
             if state is None or not state.on_disk:
                 continue
+            assert state.disk is not None  # on_disk is True here
             folder: Path = state.disk.path / stage.folder
             inventory = state.disk.folder(stage.folder)
             if inventory and inventory.all_files:

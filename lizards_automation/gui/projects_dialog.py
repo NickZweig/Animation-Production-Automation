@@ -59,7 +59,9 @@ class ManageProjectsDialog(QDialog):
         # Populate + select.
         self._reload_list(select_name=active_name)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
         buttons.accepted.connect(self._on_save)
         buttons.rejected.connect(self.reject)
         left.addWidget(buttons)
@@ -80,7 +82,7 @@ class ManageProjectsDialog(QDialog):
         self.edit_folder_edit.setPlaceholderText("e.g. …/02_EDIT (holds the rough-cut .prproj)")
         form.addRow("Edit folder", edit_row)
         self.token_edit = QLineEdit()
-        self.token_edit.setEchoMode(QLineEdit.Password)
+        self.token_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.token_edit.setPlaceholderText("Notion integration token (stored locally)")
         form.addRow("Notion token", self.token_edit)
         self.db_edit = QLineEdit()

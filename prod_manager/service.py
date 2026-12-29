@@ -86,10 +86,12 @@ class ProdManager:
     # ----- plans ----------------------------------------------------------
     def plan_create(self, seed_templates: bool = False, only: Optional[List[str]] = None) -> Plan:
         self.ensure_scanned()
+        assert self.scan is not None  # ensure_scanned populates it
         return plan_scaffold(self.states, self.scan, self.profile, seed_templates, only)
 
     def plan_organise(self, rename: bool = True, only: Optional[List[str]] = None) -> Plan:
         self.ensure_scanned()
+        assert self.scan is not None  # ensure_scanned populates it
         return plan_organize(self.scan, self.profile, rename, only)
 
     def plan_update(self, only: Optional[List[str]] = None) -> Plan:
