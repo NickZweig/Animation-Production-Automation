@@ -44,8 +44,10 @@ class ManageProjectsDialog(QDialog):
         left.addWidget(self.list)
         row = QHBoxLayout()
         add_btn = QPushButton("Add")
+        add_btn.setToolTip("Create a new, empty project entry.")
         add_btn.clicked.connect(self._add_project)
         rm_btn = QPushButton("Remove")
+        rm_btn.setToolTip("Delete the selected project entry (does not touch files).")
         rm_btn.clicked.connect(self._remove_project)
         row.addWidget(add_btn)
         row.addWidget(rm_btn)
@@ -73,28 +75,40 @@ class ManageProjectsDialog(QDialog):
         form = QFormLayout()
 
         self.name_edit = QLineEdit()
+        self.name_edit.setToolTip("A label for this project (shown in the Project dropdown).")
         form.addRow("Name", self.name_edit)
         self.path_edit, path_row = self._path_row(self._browse_dir)
+        self.path_edit.setToolTip("The project root; shots are found under 01_ANIMATION/…_SHOTS.")
         form.addRow("Project folder", path_row)
         self.bg_edit, bg_row = self._path_row(self._browse_dir)
+        self.bg_edit.setToolTip("Folder holding one sub-folder per BG, named to match Notion.")
         form.addRow("BG library", bg_row)
         self.edit_folder_edit, edit_row = self._path_row(self._browse_dir)
         self.edit_folder_edit.setPlaceholderText("e.g. …/02_EDIT (holds the rough-cut .prproj)")
+        self.edit_folder_edit.setToolTip(
+            "Folder with the rough-cut Premiere projects; 'Open in Premiere' "
+            "opens the highest-version one here.")
         form.addRow("Edit folder", edit_row)
         self.token_edit = QLineEdit()
         self.token_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.token_edit.setPlaceholderText("Notion integration token (stored locally)")
+        self.token_edit.setToolTip(
+            "Your Notion integration token. Stored locally (chmod 600), never in source.")
         form.addRow("Notion token", self.token_edit)
         self.db_edit = QLineEdit()
         self.db_edit.setPlaceholderText("Database id or pasted Notion URL")
+        self.db_edit.setToolTip("The tracker database: paste its id or full Notion URL.")
         form.addRow("Notion database", self.db_edit)
         self.tmpl_edit, tmpl_row = self._path_row(self._browse_aep)
+        self.tmpl_edit.setToolTip("The .aep template opened for AE assembly (bins pre-built).")
         form.addRow("AE template", tmpl_row)
         outer.addLayout(form)
 
         stages = QGroupBox("Pipeline stages")
         sl = QVBoxLayout(stages)
         self.cb_roto = QCheckBox("Roto (Photoshop sequencing)")
+        self.cb_roto.setToolTip(
+            "Build a layered PSD per asset and run the roto action on each frame.")
         self.cb_bg = QCheckBox("BG → PSD (off = import existing PSD)")
         self.cb_bg.setToolTip(
             "On: convert the BG image to a PSD in its folder, then import that.\n"
@@ -112,6 +126,7 @@ class ManageProjectsDialog(QDialog):
 
         test_row = QHBoxLayout()
         test_btn = QPushButton("Test Notion connection")
+        test_btn.setToolTip("Check the token and database id reach the tracker.")
         test_btn.clicked.connect(self._test_notion)
         self.test_label = QLabel("")
         self.test_label.setWordWrap(True)
