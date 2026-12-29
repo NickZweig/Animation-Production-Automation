@@ -8,19 +8,57 @@ only with an explicit ``--yes``.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from animprod_core.config import CoreConfig
 from animprod_core.dcc.apps import probe_all
 from animprod_core.dcc.harmony import availability as harmony_availability
 from animprod_core.fsops import undo_journal
-from animprod_core.plan import Plan
+from animprod_core.plan import ApplyReport, Plan
 
 from .service import ProdManager
 
 PHASES = ("create", "organise", "update", "all")
+
+
+def _emit_json(payload: Dict) -> None:
+    """Print one JSON object to stdout (the only stdout in --json mode)."""
+    print(json.dumps(payload, indent=2, default=str))
+
+
+def _plan_payload(plan: Plan) -> Dict:
+    """Serialise a plan for machine consumption."""
+    return {
+        "actions": [
+            {
+                "kind": a.kind,
+                "shot": a.shot,
+                "summary": a.summary,
+                "reason": a.reason,
+                "risk": a.risk,
+                "selected": a.selected,
+                "payload": a.payload,
+            }
+            for a in plan.sorted_for_review()
+        ],
+        "counts_by_kind": plan.counts_by_kind(),
+        "warnings": list(plan.warnings),
+        "notes": list(plan.notes),
+    }
+
+
+def _report_payload(report: ApplyReport) -> Dict:
+    """Serialise an apply/replay report for machine consumption."""
+    return {
+        "applied": report.applied,
+        "failed": report.failed,
+        "skipped": report.skipped,
+        "dry_run": report.dry_run,
+        "journal": report.journal_path,
+    }
 
 
 def _build(manager: ProdManager, phase: str, args) -> Plan:
@@ -66,6 +104,19 @@ def cmd_status(manager: ProdManager, args) -> int:
     manager.refresh()
     profile = manager.profile
     states = manager.states
+    if args.json:
+        _emit_json({
+            "project_root": manager.config.project_root,
+            "profile": profile.name,
+            "notion_error": manager.notion_error,
+            "shots": {
+                "total": len(states),
+                "on_disk": sum(1 for s in states.values() if s.on_disk),
+                "in_tracker": sum(1 for s in states.values() if s.in_notion),
+            },
+            "rows": manager.summary_rows(),
+        })
+        return 0
     print(f"\nProject : {manager.config.project_root}")
     print(f"Profile : {profile.name}")
     print(f"Shots   : {len(states)} "
@@ -93,6 +144,9 @@ def cmd_status(manager: ProdManager, args) -> int:
 def cmd_plan(manager: ProdManager, args) -> int:
     manager.refresh()
     plan = _build(manager, args.phase, args)
+    if args.json:
+        _emit_json({"phase": args.phase, "dry_run": True, "plan": _plan_payload(plan)})
+        return 0
     _print_plan(plan)
     print("\nThis was a plan only -- nothing has changed.")
     return 0
@@ -101,28 +155,50 @@ def cmd_plan(manager: ProdManager, args) -> int:
 def cmd_apply(manager: ProdManager, args) -> int:
     manager.refresh()
     plan = _build(manager, args.phase, args)
-    _print_plan(plan)
-    if not plan.actions:
-        return 0
-    if not args.yes:
-        print("\nRe-run with --yes to apply these actions for real.")
-        return 0
     if args.safe_only:
         for action in plan.actions:
             if action.risk != "safe":
                 action.selected = False
-    print(f"\nApplying {len(plan.selected_actions)} action(s)...\n")
+
+    if not args.json:
+        _print_plan(plan)
+    if not plan.actions:
+        if args.json:
+            _emit_json({"phase": args.phase, "applied": False, "plan": _plan_payload(plan)})
+        return 0
+    if not args.yes:
+        if args.json:
+            _emit_json({
+                "phase": args.phase,
+                "applied": False,
+                "reason": "needs --yes",
+                "would_apply": len(plan.selected_actions),
+                "plan": _plan_payload(plan),
+            })
+        else:
+            print("\nRe-run with --yes to apply these actions for real.")
+        return 0
+
+    if not args.json:
+        print(f"\nApplying {len(plan.selected_actions)} action(s)...\n")
     report = manager.apply(plan, dry_run=False)
-    print(f"\napplied={report.applied} failed={report.failed}")
-    if report.journal_path:
-        print(f"journal: {report.journal_path}")
-        print("undo with:  python -m prod_manager undo " + report.journal_path)
+    if args.json:
+        _emit_json({"phase": args.phase, "applied": True, "report": _report_payload(report)})
+    else:
+        print(f"\napplied={report.applied} failed={report.failed}")
+        if report.journal_path:
+            print(f"journal: {report.journal_path}")
+            print("undo with:  python -m prod_manager undo " + report.journal_path)
     return 1 if report.failed else 0
 
 
 def cmd_undo(manager: ProdManager, args) -> int:
-    count = undo_journal(Path(args.journal), log=print)
-    print(f"\nundone {count} action(s)")
+    log = None if args.json else print
+    count = undo_journal(Path(args.journal), log=log)
+    if args.json:
+        _emit_json({"undone": count, "journal": args.journal})
+    else:
+        print(f"\nundone {count} action(s)")
     return 0
 
 
@@ -130,9 +206,15 @@ def cmd_notion_doctor(manager: ProdManager, args) -> int:
     """Diagnose 'it cannot find my database' without changing anything."""
     client = manager.client
     if client is None:
-        print("No Notion token configured. Set one with:")
-        print("  python -m prod_manager config --token secret_...")
+        if args.json:
+            _emit_json({"ok": False, "error": "no Notion token configured"})
+        else:
+            print("No Notion token configured. Set one with:")
+            print("  python -m prod_manager config --token secret_...")
         return 1
+    if args.json:
+        _emit_json({"database": client.database_id, "diagnosis": list(client.diagnose())})
+        return 0
     print(f"\nDiagnosing database {client.database_id}\n")
     for line in client.diagnose():
         print("  " + line)
@@ -144,10 +226,28 @@ def cmd_notion_doctor(manager: ProdManager, args) -> int:
 
 
 def cmd_apps(manager: ProdManager, args) -> int:
+    probes = probe_all()
+    harmony = harmony_availability()
+    if args.json:
+        _emit_json({
+            "applications": [
+                {
+                    "name": info.name,
+                    "installed": info.installed,
+                    "path": str(info.path) if info.path else None,
+                }
+                for info in probes
+            ],
+            "harmony": {
+                "available": getattr(harmony, "available", None),
+                "message": harmony.message,
+            },
+        })
+        return 0
     print("\nCreative applications on this machine")
-    for info in probe_all():
+    for info in probes:
         print(f"  {'OK ' if info.installed else '-- '} {info.describe()}")
-    print("\nHarmony: " + harmony_availability().message)
+    print("\nHarmony: " + harmony.message)
     return 0
 
 
@@ -161,7 +261,18 @@ def cmd_config(manager: ProdManager, args) -> int:
         config.notion_token = args.token
     if args.project or args.database or args.token:
         config.save()
-        print(f"saved -> {config.path}")
+        if not args.json:
+            print(f"saved -> {config.path}")
+    if args.json:
+        _emit_json({
+            "path": str(config.path),
+            "project_root": config.project_root,
+            "database": config.notion_database_id,
+            "token_set": config.has_notion_token(),
+            "dry_run": config.dry_run,
+            "write_allowlist": list(config.notion_write_allowlist or []),
+        })
+        return 0
     print(f"\nproject_root : {config.project_root}")
     print(f"database     : {config.notion_database_id}")
     print(f"token        : {'set' if config.has_notion_token() else 'NOT SET'}")
@@ -177,13 +288,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                     "animation production files.",
     )
     parser.add_argument("--project", help="Production root folder (overrides config)")
+    # --json is accepted both before the subcommand and after it (via `common`).
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                        help="Emit machine-readable JSON instead of human text (for agents)")
+    parser.add_argument("--json", action="store_true", default=False, help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("status", help="Show every shot, its tracker status and its files")
+    sub.add_parser("status", parents=[common],
+                   help="Show every shot, its tracker status and its files")
 
     for name, help_text in (("plan", "Show what would change (changes nothing)"),
                             ("apply", "Do it for real (requires --yes)")):
-        p = sub.add_parser(name, help=help_text)
+        p = sub.add_parser(name, parents=[common], help=help_text)
         p.add_argument("phase", nargs="?", default="all", choices=PHASES)
         p.add_argument("--shot", action="append", help="Limit to this shot code (repeatable)")
         p.add_argument("--seed", action="store_true", help="Also seed template files")
@@ -193,14 +310,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             p.add_argument("--safe-only", action="store_true",
                            help="Apply only additive (safe) actions")
 
-    p = sub.add_parser("undo", help="Reverse a previously applied run")
+    p = sub.add_parser("undo", parents=[common], help="Reverse a previously applied run")
     p.add_argument("journal")
 
-    sub.add_parser("apps", help="Report which creative apps are installed")
-    sub.add_parser("notion-doctor",
+    sub.add_parser("apps", parents=[common],
+                   help="Report which creative apps are installed")
+    sub.add_parser("notion-doctor", parents=[common],
                    help="Diagnose Notion token / sharing / database id problems")
 
-    p = sub.add_parser("config", help="Show or set stored settings")
+    p = sub.add_parser("config", parents=[common], help="Show or set stored settings")
     p.add_argument("--project", dest="project", help="Set the production root")
     p.add_argument("--database", help="Set the Notion database id or URL")
     p.add_argument("--token", help="Set the Notion integration token")
@@ -210,7 +328,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     config = CoreConfig.load("prod_manager")
     if getattr(args, "project", None) and args.command != "config":
         config.project_root = str(Path(args.project).expanduser().resolve())
-    manager = ProdManager(config=config, log=print)
+    # In --json mode stdout must be a single JSON object, so silence the
+    # engine's progress logging (which otherwise prints free text).
+    log = (lambda *a: None) if args.json else print
+    manager = ProdManager(config=config, log=log)
 
     handlers = {
         "status": cmd_status, "plan": cmd_plan, "apply": cmd_apply,

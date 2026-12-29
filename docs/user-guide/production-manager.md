@@ -21,6 +21,21 @@ can be undone in one click.
 .venv/bin/python -m prod_manager config --project ~/path/to/project
 ```
 
+### Machine-readable output (`--json`)
+
+Add `--json` to any command (before or after the verb) to get a single JSON
+object on stdout instead of human text — intended for power users and agents:
+
+```bash
+.venv/bin/python -m prod_manager status --json
+.venv/bin/python -m prod_manager plan organise --json
+.venv/bin/python -m prod_manager apply organise --yes --json
+```
+
+Propose-then-apply is unchanged: `apply` without `--yes` reports
+`"applied": false` and writes nothing. In `--json` mode the engine's progress
+logging is suppressed so stdout stays a single parseable object.
+
 Settings are stored at `~/.animprod/prod_manager.json` (chmod 600). On first run
 it seeds itself from Lizards Automation's `~/.lizards_automation/config.json`, so
 the Notion token and project path carry over automatically.
