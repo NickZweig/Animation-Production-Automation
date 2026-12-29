@@ -12,11 +12,13 @@ permissions:
 
 jobs:
   lint-type-test:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest (26.04) no longer ships a Python 3.9 build via
+    # setup-python; 24.04 still provides the project's minimum version.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11"]
+        python-version: ["3.9", "3.12"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
