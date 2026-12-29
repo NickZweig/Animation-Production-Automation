@@ -60,15 +60,26 @@ Nothing here phones home; there are no secrets in this folder (the app's Notion
 token, if any, lives in `~/.lizards_automation/` on the original machine, not in
 this package).
 
-## Linting
+## Linting & tests
+
+Development tools live in `requirements-dev.txt`:
+
+```bash
+pip install -r requirements-dev.txt
+```
 
 Code style follows PEP 8 with a 99-character line limit, enforced by
 [ruff](https://docs.astral.sh/ruff/) (configured in `pyproject.toml`):
 
 ```bash
-pip install ruff          # once, into your environment
 ruff check .              # report style issues
 ruff check . --fix        # auto-fix the fixable ones
 ```
 
-CI will also run this on pull requests.
+Tests run with [pytest](https://docs.pytest.org/) (suite under `tests/`):
+
+```bash
+pytest                    # or: python selftest.py
+```
+
+CI will also run both on pull requests.
