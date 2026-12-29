@@ -102,7 +102,7 @@ class MainWindow(QMainWindow):
         self.log(f"{APP_NAME} ready. Open a project and Scan to begin.")
         if self.config.dry_run:
             self.log("DRY RUN is ON — the pipeline will only log actions. "
-                     "Turn it off in Settings to drive Photoshop/After Effects.")
+                     "Turn off Dry Run to drive Photoshop/After Effects.")
         self._check_adobe_versions()
 
     def _check_adobe_versions(self):
@@ -362,7 +362,7 @@ class MainWindow(QMainWindow):
         if not db:
             QMessageBox.information(
                 self, APP_NAME,
-                "No Notion database is configured. Add it in Settings first."
+                "No Notion database is configured. Add it in Manage Projects first."
             )
             return
         url = f"https://www.notion.so/{db}"
