@@ -459,8 +459,13 @@ class MainWindow(QMainWindow):
         ) != QMessageBox.Yes:
             return
         self._busy(True)
+
+        def on_undone(count) -> None:
+            self._log(f"Undone {count} action(s).")
+            self.refresh()
+
         self.runner.start(
             lambda: undo_journal(latest, log=self.bridge.message.emit),
-            on_done=lambda count: (self._log(f"Undone {count} action(s)."), self.refresh()),
+            on_done=on_undone,
             on_error=self._on_error,
         )
