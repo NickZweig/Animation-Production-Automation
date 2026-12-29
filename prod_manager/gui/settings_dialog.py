@@ -36,7 +36,9 @@ class SettingsDialog(QDialog):
         form = QFormLayout()
 
         self.project_edit = QLineEdit(config.project_root)
+        self.project_edit.setToolTip("The production root folder this app scans and organises.")
         browse = QPushButton("Browse...")
+        browse.setToolTip("Pick the production root folder.")
         browse.clicked.connect(self._browse)
         row = QHBoxLayout()
         row.addWidget(self.project_edit)
@@ -46,13 +48,17 @@ class SettingsDialog(QDialog):
         self.token_edit = QLineEdit(config.notion_token)
         self.token_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.token_edit.setPlaceholderText("secret_... (stored locally, chmod 600)")
+        self.token_edit.setToolTip(
+            "Your Notion integration token. Stored locally (chmod 600), never in source.")
         form.addRow("Notion token", self.token_edit)
 
         self.db_edit = QLineEdit(config.notion_database_id)
         self.db_edit.setPlaceholderText("Database id or a pasted Notion URL")
+        self.db_edit.setToolTip("The tracker database: paste its id or full Notion URL.")
         form.addRow("Notion database", self.db_edit)
 
         test = QPushButton("Test Notion connection")
+        test.setToolTip("Check the token and database id reach the tracker.")
         test.clicked.connect(self._test)
         form.addRow("", test)
         layout.addLayout(form)
@@ -75,6 +81,9 @@ class SettingsDialog(QDialog):
         self.dry_run_box = QCheckBox(
             "Dry run by default (Apply always asks before doing anything real)"
         )
+        self.dry_run_box.setToolTip(
+            "Start each session in dry-run so plans only preview. You still confirm "
+            "every real Apply regardless.")
         self.dry_run_box.setChecked(config.dry_run)
         layout.addWidget(self.dry_run_box)
 

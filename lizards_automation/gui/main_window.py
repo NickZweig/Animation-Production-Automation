@@ -102,7 +102,7 @@ class MainWindow(QMainWindow):
         self.log(f"{APP_NAME} ready. Open a project and Scan to begin.")
         if self.config.dry_run:
             self.log("DRY RUN is ON — the pipeline will only log actions. "
-                     "Turn it off in Settings to drive Photoshop/After Effects.")
+                     "Turn off Dry Run to drive Photoshop/After Effects.")
         self._check_adobe_versions()
 
     def _check_adobe_versions(self):
@@ -129,28 +129,42 @@ class MainWindow(QMainWindow):
         tb.setMovable(False)
         self.addToolBar(tb)
 
-        def add(text, slot):
+        def add(text, slot, tooltip=""):
             act = QAction(text, self)
             act.triggered.connect(slot)
+            if tooltip:
+                act.setToolTip(tooltip)
+                act.setStatusTip(tooltip)
             tb.addAction(act)
             return act
 
         tb.addWidget(QLabel("Project: "))
         self.project_combo = QComboBox()
         self.project_combo.setMinimumWidth(160)
+        self.project_combo.setToolTip("Switch between configured projects.")
         self.project_combo.currentIndexChanged.connect(self._on_project_selected)
         tb.addWidget(self.project_combo)
-        add("Manage Projects…", self.on_manage_projects)
+        add("Manage Projects…", self.on_manage_projects,
+            "Add, edit or remove projects: paths, Notion credentials, AE template "
+            "and which pipeline stages run.")
         tb.addSeparator()
-        self.scan_action = add("Scan / Refresh", self.on_scan)
-        self.run_action = add("Run Checked / Selected", self.on_run_selected)
+        self.scan_action = add("Scan / Refresh", self.on_scan,
+                               "Re-read the shots on disk and their Notion status.")
+        self.run_action = add("Run Checked / Selected", self.on_run_selected,
+                              "Run the pipeline on the checked shots (or the selected row).")
         self.run_action.setEnabled(False)
         tb.addSeparator()
-        add("Open Notion", self.on_open_notion)
-        add("Open in Premiere", self.on_open_in_premiere)
+        add("Open Notion", self.on_open_notion,
+            "Open this project's Notion tracker in your browser.")
+        add("Open in Premiere", self.on_open_in_premiere,
+            "Open the highest-version rough-cut .prproj from the project's Edit folder.")
         self.dry_run_action = QAction("Dry Run", self)
         self.dry_run_action.setCheckable(True)
         self.dry_run_action.setChecked(self.config.dry_run)
+        self.dry_run_action.setToolTip(
+            "When on, the pipeline only logs what it would do — nothing is written "
+            "and neither Adobe app is launched.")
+        self.dry_run_action.setStatusTip(self.dry_run_action.toolTip())
         self.dry_run_action.toggled.connect(self._on_dry_run_toggled)
         tb.addAction(self.dry_run_action)
 
@@ -166,17 +180,20 @@ class MainWindow(QMainWindow):
         shots_layout.setContentsMargins(0, 0, 0, 0)
 
         check_bar = QHBoxLayout()
-        for label, slot in (
-            ("Check all", lambda: self._check_all(True)),
-            ("Check queued", self._check_queued),
-            ("Clear", lambda: self._check_all(False)),
+        for label, slot, tip in (
+            ("Check all", lambda: self._check_all(True), "Tick every shot in the table."),
+            ("Check queued", self._check_queued,
+             "Tick only shots queued in Notion (READY FOR COMP = Done)."),
+            ("Clear", lambda: self._check_all(False), "Un-tick every shot."),
         ):
             btn = QPushButton(label)
+            btn.setToolTip(tip)
             btn.clicked.connect(slot)
             check_bar.addWidget(btn)
         check_bar.addSpacing(12)
         check_bar.addWidget(QLabel("Sort:"))
         self.sort_combo = QComboBox()
+        self.sort_combo.setToolTip("Order the shots table.")
         # (label, sort key) — an int is a column index; "comp" = comp status.
         self._sort_items = [
             ("Ready first", 3),
@@ -191,6 +208,7 @@ class MainWindow(QMainWindow):
         check_bar.addSpacing(12)
         check_bar.addWidget(QLabel("Comp status:"))
         self.status_filter = QComboBox()
+        self.status_filter.setToolTip("Show only shots with the chosen comp status.")
         # (label, filter value) — None means "All".
         self._status_filter_items = [
             ("All", None),
@@ -362,7 +380,7 @@ class MainWindow(QMainWindow):
         if not db:
             QMessageBox.information(
                 self, APP_NAME,
-                "No Notion database is configured. Add it in Settings first."
+                "No Notion database is configured. Add it in Manage Projects first."
             )
             return
         url = f"https://www.notion.so/{db}"

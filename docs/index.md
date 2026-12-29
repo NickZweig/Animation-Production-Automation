@@ -45,5 +45,6 @@ integrations/packaging
 :maxdepth: 2
 :caption: Reference
 
+api/usage
 api/index
 ```

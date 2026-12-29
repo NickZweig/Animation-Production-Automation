@@ -25,6 +25,14 @@ Logger = Callable[[str], None]
 
 
 class ProdManager:
+    """Headless engine for scanning, planning and applying changes to a project.
+
+    This is the documented entry point for using the project as a library (see
+    :meth:`open`). It performs no UI and prints nothing of its own; progress is
+    reported through the optional ``log`` callback, and :meth:`apply` never
+    changes anything unless called with ``dry_run=False``.
+    """
+
     def __init__(self, config: Optional[CoreConfig] = None, log: Optional[Logger] = None):
         self.config = config or CoreConfig.load("prod_manager")
         self.profile: ProductionProfile = PROFILES.get(
@@ -36,6 +44,57 @@ class ProdManager:
         self.states: Dict[str, ShotState] = {}
         self._client: Optional[NotionClient] = None
         self.notion_error: str = ""
+
+    @classmethod
+    def open(
+        cls,
+        project_root: str,
+        *,
+        notion_token: str = "",
+        database_id: Optional[str] = None,
+        dry_run: bool = True,
+        profile_name: Optional[str] = None,
+        log: Optional[Logger] = None,
+    ) -> "ProdManager":
+        """Create a manager for a project from explicit settings (no stored config).
+
+        Unlike the default constructor, this never reads or writes the user's
+        ``~/.animprod`` config file, which makes it the convenient entry point
+        for programmatic/library use.
+
+        Parameters
+        ----------
+        project_root : str
+            Path to the production root folder to operate on.
+        notion_token : str, optional
+            Notion integration token; omit to work from the filesystem only
+            (the ``NOTION_TOKEN`` environment variable is still honoured).
+        database_id : str, optional
+            Notion tracker database id or URL; defaults to the built-in id.
+        dry_run : bool, optional
+            Default execution mode (``True`` means :meth:`apply` previews only
+            unless overridden per call).
+        profile_name : str, optional
+            Production profile to use; defaults to the config default.
+        log : callable, optional
+            Receives human-readable progress lines; silent if omitted.
+
+        Returns
+        -------
+        ProdManager
+            A ready-to-use engine; call :meth:`refresh` or a ``plan_*`` method.
+        """
+        config = CoreConfig(
+            app_id="prod_manager",
+            project_root=project_root,
+            notion_token=notion_token,
+            dry_run=dry_run,
+        )
+        if database_id is not None:
+            config.notion_database_id = database_id
+        if profile_name is not None:
+            config.profile_name = profile_name
+        return cls(config=config, log=log)
 
     # ----- connections ----------------------------------------------------
     @property

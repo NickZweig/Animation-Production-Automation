@@ -29,13 +29,6 @@ files = ["animprod_core", "lizards_automation", "prod_manager"]
 ignore_missing_imports = true
 disable_error_code = ["import-untyped"]
 
-# lizards_automation/gui/settings_dialog.py is unused, latently broken dead
-# code (it reads Project fields off an AppConfig and is never instantiated).
-# Quarantined here rather than masked inline; tracked for removal separately.
-[[tool.mypy.overrides]]
-module = "lizards_automation.gui.settings_dialog"
-ignore_errors = true
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
