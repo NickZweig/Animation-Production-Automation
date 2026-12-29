@@ -106,19 +106,27 @@ class MainWindow(QMainWindow):
         bar.setMovable(False)
         self.addToolBar(bar)
 
+        def _tip(action: QAction, text: str) -> None:
+            action.setToolTip(text)
+            action.setStatusTip(text)
+
         open_action = QAction("Open Project...", self)
+        _tip(open_action, "Choose the production root folder to work on.")
         open_action.triggered.connect(self.choose_project)
         bar.addAction(open_action)
 
         self.refresh_action = QAction("Refresh", self)
+        _tip(self.refresh_action, "Re-scan the tracker and the files on disk.")
         self.refresh_action.triggered.connect(self.refresh)
         bar.addAction(self.refresh_action)
 
         settings_action = QAction("Settings...", self)
+        _tip(settings_action, "Set the production root, Notion token/database and dry-run.")
         settings_action.triggered.connect(self.open_settings)
         bar.addAction(settings_action)
 
         apps_action = QAction("Applications...", self)
+        _tip(apps_action, "Report which creative apps are installed and resolved.")
         apps_action.triggered.connect(self.show_apps)
         bar.addAction(apps_action)
 
@@ -145,18 +153,28 @@ class MainWindow(QMainWindow):
 
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Plan:"))
+        plan_tips = {
+            "create": "Preview folders to create for tracker shots missing on disk.",
+            "organise": "Preview moves/renames that tidy stray files to the convention.",
+            "update": "Preview Notion status changes implied by the files on disk.",
+            "all": "Preview create + organise + update together.",
+        }
         for label, phase in (("Create folders", "create"),
                              ("Organise files", "organise"),
                              ("Update Notion", "update"),
                              ("Everything", "all")):
             button = QPushButton(label)
+            button.setToolTip(plan_tips[phase] + " Nothing is applied until you click Apply.")
             button.clicked.connect(lambda _=False, p=phase: self.build_plan(p))
             controls.addWidget(button)
         controls.addSpacing(16)
         self.limit_box = QCheckBox("only selected shots")
+        self.limit_box.setToolTip("Restrict the plan to the shots selected in the table above.")
         self.rename_box = QCheckBox("propose renames")
+        self.rename_box.setToolTip("Include rename proposals (off = moves only, no renaming).")
         self.rename_box.setChecked(True)
         self.seed_box = QCheckBox("seed templates")
+        self.seed_box.setToolTip("Also drop starter template files into newly created folders.")
         for box in (self.limit_box, self.rename_box, self.seed_box):
             controls.addWidget(box)
         controls.addStretch(1)
@@ -165,6 +183,13 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.action_tree = QTreeWidget()
         self.action_tree.setHeaderLabels(["Apply", "Shot", "Action", "Why"])
+        for col, tip in enumerate((
+            "Tick to include this action when you Apply.",
+            "The shot the action affects.",
+            "What the action does.",
+            "Why it was proposed (the evidence or rule).",
+        )):
+            self.action_tree.headerItem().setToolTip(col, tip)
         self.action_tree.setRootIsDecorated(False)
         self.action_tree.setAlternatingRowColors(True)
         header = self.action_tree.header()
@@ -181,17 +206,23 @@ class MainWindow(QMainWindow):
         plan_layout.addWidget(self.tabs)
 
         buttons = QHBoxLayout()
-        for label, handler in (("Select all", lambda: self._set_all(True)),
-                               ("Select none", lambda: self._set_all(False)),
-                               ("Safe only", self._select_safe_only)):
+        for label, handler, tip in (
+            ("Select all", lambda: self._set_all(True), "Tick every proposed action."),
+            ("Select none", lambda: self._set_all(False), "Un-tick every proposed action."),
+            ("Safe only", self._select_safe_only,
+             "Tick only additive (safe) actions; leave risky ones unticked."),
+        ):
             button = QPushButton(label)
+            button.setToolTip(tip)
             button.clicked.connect(handler)
             buttons.addWidget(button)
         buttons.addStretch(1)
         self.undo_button = QPushButton("Undo last run")
+        self.undo_button.setToolTip("Reverse the most recently applied run from its journal.")
         self.undo_button.clicked.connect(self.undo_last)
         buttons.addWidget(self.undo_button)
         self.apply_button = QPushButton("Apply selected...")
+        self.apply_button.setToolTip("Apply the ticked actions for real (asks to confirm first).")
         font = QFont()
         font.setBold(True)
         self.apply_button.setFont(font)
