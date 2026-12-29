@@ -4,8 +4,10 @@ orphan: true
 
 # Design note: Premiere edit import (#11)
 
-**Status: partially implemented — render (steps 1–2) and Premiere import
-(step 3) landed; timeline placement (step 4) still open.**
+**Status: pipeline implemented — render (steps 1–2), Premiere import (step 3)
+and timeline placement (step 4) all landed. Remaining: wire the import +
+placement into the GUI action (step 5), and verify the Premiere scripting
+calls against the installed app.**
 
 This note sketches a plan for the "export composited shots into the edit"
 feature requested in issue #11, and lists the decisions needed before building
@@ -59,8 +61,32 @@ with the same dry-run-default, propose-then-apply contract as the render:
   `ProjectProfile.premiere_footage_bin` (default `01_FOOTAGE`), created if
   missing; idempotent (a clip already in the bin with the same path is skipped).
 
-Not yet built: **placement** onto the timeline (step 4) and the Premiere half
-of the GUI action.
+## Implemented so far (step 4: timeline placement)
+
+`premiere_edit.place_shots_in_sequence` + `edit_pipeline.run_edit_place`
+duplicate the rough cut's top/reference sequence into a new versioned sequence
+and overwrite each imported clip onto a video track at the sequence marker
+whose **name equals the shot code**, with the same dry-run-default contract:
+
+- **New sequence** — duplicates the top/first sequence (so it inherits the
+  existing edit and its shot-code markers); the copy is named
+  `<reference> <suffix> v##` with the next free version (profile
+  `premiere_edit_sequence_suffix`, default `EDIT`). Building a fresh sequence
+  each run means re-runs never clash (answers Q6's new-sequence + Q8).
+- **Marker → clip** — matched by marker **name == shot code** (answers Q6's
+  marker identity).
+- **Placement** — `Track.overwriteClip` onto video track
+  `premiere_edit_track_index` (0-based, default `0` == V1) at the marker's time
+  (answers Q6's mode/track).
+
+Caveat: duplicating a sequence has no single stable scripting call, so the
+bridge probes `Sequence.clone()` then a QE-DOM fallback and reports which (if
+any) worked — this, and the scripting host generally, **must be verified on the
+installed Premiere**. The overwrite and marker lookup use documented API.
+
+Not yet built: wiring import + placement into the GUI **Render for Edit**
+action (step 5) — the render-only half exists; the Premiere half is still to
+come.
 
 ## Goal
 
@@ -114,17 +140,11 @@ remaining open questions all concern the Premiere import/placement steps:
 5. ~~**Premiere target.**~~ **Resolved:** the same highest-version "rough cut"
    `.prproj` in the Edit folder that the *Open rough cut* action finds; the
    top/first sequence in the panel is the reference sequence.
-6. **Placement semantics (step 4, open).** **Decided so far:** rather than
-   editing the existing cut in place, each run **creates a new sequence** and
-   places each shot's clip at that sequence's markers. **Still to pin down
-   before building placement:**
-   - Does the new sequence **duplicate the top rough-cut sequence** (so it
-     inherits the shot-coded markers and the existing edit) or start blank? If
-     blank, where do the per-shot markers come from?
-   - Are the markers **sequence markers named/commented with each shot code**,
-     so we can match clip → marker by code?
-   - At each marker, *overwrite* onto a video track (which track?) vs *insert*
-     (ripple)?
+6. ~~**Placement semantics (step 4).**~~ **Resolved & built:** each run
+   **duplicates the top rough-cut sequence** (inheriting its edit and
+   shot-code markers) into a new versioned sequence; clips are matched to
+   markers by **marker name == shot code** and **overwritten onto V1**
+   (`premiere_edit_track_index`, 0-based).
 7. ~~**Premiere scripting feasibility.**~~ **Resolved:** drive Premiere with
    ExtendScript (CLI / BridgeTalk-style external execution) rather than a UXP
    plugin. Import (`importFiles`) is done; the launch mechanism is isolated in
@@ -145,9 +165,10 @@ remaining open questions all concern the Premiere import/placement steps:
 1. ~~Resolve shot → highest `.aep` → main comp (questions 1, 2).~~ **Done.**
 2. ~~Render to MP4 (question 3, 4) — standalone, verifiable on one shot.~~
    **Done.**
-3. ~~Import into Premiere footage bin (question 5).~~ **Done** (this PR).
-4. Placement spike + implementation (question 6) — needs the remaining Q6
-   sub-decisions above.
-5. GUI action + queue + Dry Run wiring (questions 9, 10).
+3. ~~Import into Premiere footage bin (question 5).~~ **Done.**
+4. ~~Placement: duplicate top sequence, overwrite at shot-code markers
+   (question 6).~~ **Done** (this PR).
+5. GUI action + queue + Dry Run wiring (questions 9, 10) — the render-only
+   half exists; still to wire import + placement into it.
 
 Each step is independently testable and could land as its own PR.

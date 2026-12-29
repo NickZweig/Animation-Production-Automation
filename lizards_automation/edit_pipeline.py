@@ -8,17 +8,17 @@ versioned MP4 into the shot's Exports folder for import into the edit.
 Mirrors ``pipeline.py``'s safety model: idempotent versioned output, dry-run by
 default (logs the plan, runs no Adobe scripting), and a plain result object.
 
-The next step -- importing the rendered MP4 into the rough-cut Premiere
-project's footage bin -- is implemented by :func:`run_edit_import`. *Placing*
-the clip onto a sequence/timeline at the shot's marker is still a separate,
-unimplemented step (see ``docs/design/premiere-edit-import.md``).
+Importing the rendered MP4 into the rough-cut Premiere project's footage bin is
+:func:`run_edit_import`; placing the imported clips onto a duplicated sequence
+at their shot-code markers is :func:`run_edit_place`. Together these cover
+issue #11's steps 1-4 (the render, the import, and the timeline placement).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from .adobe import edit_export, premiere, premiere_edit
 from .models import Shot
@@ -46,6 +46,17 @@ class EditImportResult:
     """Outcome of importing one edit MP4 into the Premiere rough-cut project."""
 
     mp4: str
+    success: bool = False
+    prproj: Optional[Path] = None
+    warnings: List[str] = field(default_factory=list)
+    error: Optional[str] = None
+
+
+@dataclass
+class EditPlaceResult:
+    """Outcome of placing imported clips onto a duplicated Premiere sequence."""
+
+    count: int
     success: bool = False
     prproj: Optional[Path] = None
     warnings: List[str] = field(default_factory=list)
@@ -238,6 +249,82 @@ def run_edit_import(
             log("    Premiere:\n    " + out.replace("\n", "\n    "))
         except Exception as e:  # surfaced, not swallowed
             result.error = f"Premiere import failed: {e}"
+            log(f"  ERROR: {result.error}")
+            return result
+
+    result.success = True
+    log(f"  {tag}DONE.")
+    return result
+
+
+def run_edit_place(
+    placements: List[Tuple[str, Path]],
+    edit_folder: Path,
+    dry_run: bool = True,
+    profile: ProjectProfile = DEFAULT_PROFILE,
+    log: LogFn = print,
+) -> EditPlaceResult:
+    """Place imported clips onto a duplicated sequence at their shot markers.
+
+    Duplicates the rough cut's top/reference sequence into a new versioned
+    sequence and overwrites each clip onto the configured video track at the
+    sequence marker whose name equals the shot code. Building a fresh sequence
+    each run means re-runs never clash with a previous placement. Dry-run by
+    default: with ``dry_run=True`` it only logs the plan and runs no Premiere
+    scripting.
+
+    Parameters
+    ----------
+    placements : list of (str, Path)
+        ``(shot_code, mp4_path)`` pairs to place; the MP4s are expected to be
+        imported already (see :func:`run_edit_import`).
+    edit_folder : Path
+        The configured edit folder holding the rough-cut project.
+    dry_run : bool, optional
+        Log the plan without running Premiere.
+    profile : ProjectProfile, optional
+        The project profile to use.
+    log : callable, optional
+        Receives progress lines.
+
+    Returns
+    -------
+    EditPlaceResult
+        The targeted rough-cut project plus any warnings or error.
+    """
+    result = EditPlaceResult(count=len(placements))
+    tag = "[DRY RUN] " if dry_run else ""
+    log(f"{tag}=== edit placement: {len(placements)} shot(s) ===")
+
+    if not placements:
+        result.warnings.append("No shots to place.")
+        log("  WARN: nothing to place.")
+        result.success = True
+        return result
+
+    rough_cut = premiere.find_rough_cut(edit_folder, profile)
+    if rough_cut is None:
+        result.error = premiere.describe_open(None, edit_folder)
+        log(f"  ERROR: {result.error}")
+        return result
+    result.prproj = rough_cut
+
+    log(
+        f"  {tag}"
+        + premiere_edit.describe_place(
+            rough_cut,
+            profile.premiere_edit_sequence_suffix,
+            profile.premiere_edit_track_index,
+            placements,
+        )
+    )
+
+    if not dry_run:
+        try:
+            out = premiere_edit.place_shots_in_sequence(rough_cut, placements, profile)
+            log("    Premiere:\n    " + out.replace("\n", "\n    "))
+        except Exception as e:  # surfaced, not swallowed
+            result.error = f"Premiere placement failed: {e}"
             log(f"  ERROR: {result.error}")
             return result
 
