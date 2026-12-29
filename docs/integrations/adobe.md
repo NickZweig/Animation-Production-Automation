@@ -89,3 +89,7 @@ exact release year is resolved automatically (see *Which version it targets*
 above). Dry Run mode (default) exercises the whole pipeline and logs every step
 without launching either app, so the logic can be verified without Adobe
 present.
+
+For how often the Adobe scripting surface actually changes between releases —
+and what to check when a new version ships — see
+[Adobe versions & ExtendScript stability](adobe-versions.md).
