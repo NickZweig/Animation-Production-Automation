@@ -113,6 +113,10 @@ class ProjectProfile:
     edit_mp4_template: str = "SH_{code}_V{version:02d}.mp4"
     # Version pattern for existing edit MP4s, used to pick the next version.
     edit_mp4_version_regex: str = r"[vV](?P<n>\d{1,4})"
+    # Name of the top-level bin in the Premiere rough-cut project that rendered
+    # edit MP4s are imported into (created if missing). The import is
+    # idempotent: a clip with the same file path already in the bin is skipped.
+    premiere_footage_bin: str = "01_FOOTAGE"
 
     # --- Photoshop action -------------------------------------------------
     ps_action_set: str = "LIZARDS"

@@ -4,8 +4,8 @@ orphan: true
 
 # Design note: Premiere edit import (#11)
 
-**Status: partially implemented — build steps 1–2 (render) landed; Premiere
-import/placement (steps 3–5) still open.**
+**Status: partially implemented — render (steps 1–2) and Premiere import
+(step 3) landed; timeline placement (step 4) still open.**
 
 This note sketches a plan for the "export composited shots into the edit"
 feature requested in issue #11, and lists the decisions needed before building
@@ -36,9 +36,31 @@ decisions below locked in:
 
 A GUI **Render for Edit** toolbar action (Lizards main window) runs the render
 over the checked shots on a background worker, honouring Dry Run — the
-render-only half of step 5. Not yet built: everything from "import into
-Premiere" onward (steps 3–4) and the Premiere half of the GUI action. The
-process stops at the rendered MP4.
+render-only half of step 5.
+
+## Implemented so far (step 3: import into Premiere)
+
+`lizards_automation/adobe/premiere_edit.py` imports a rendered edit MP4 into
+the rough-cut Premiere project, orchestrated by `edit_pipeline.run_edit_import`
+with the same dry-run-default, propose-then-apply contract as the render:
+
+- **Scripting host** — Premiere is driven with ExtendScript through
+  `animprod_core.dcc.extendscript.run_premiere` (AppleScript `DoScriptFile`,
+  mirroring the AE bridge). Premiere's external scripting is less standardised
+  than AE's, so the launch mechanism is isolated in one function and **must be
+  verified against the installed Premiere** — if `DoScriptFile` is unavailable
+  there, swap it for the `es.processFile` CLI or a BridgeTalk relay without
+  touching callers or the JSX (answers Q7: ExtendScript CLI/BridgeTalk chosen
+  over UXP).
+- **Target** — the same highest-version "rough cut" `.prproj` in the edit
+  folder that the *Open rough cut* action already finds (answers the project
+  half of Q5).
+- **Footage bin** — imported into a top-level bin named
+  `ProjectProfile.premiere_footage_bin` (default `01_FOOTAGE`), created if
+  missing; idempotent (a clip already in the bin with the same path is skipped).
+
+Not yet built: **placement** onto the timeline (step 4) and the Premiere half
+of the GUI action.
 
 ## Goal
 
@@ -89,34 +111,43 @@ remaining open questions all concern the Premiere import/placement steps:
    directly (no AME), via a configurable H.264 output-module template.
 4. ~~**MP4 location & naming.**~~ **Resolved:** `Exports/SH_<code>_V##.mp4`,
    next free version.
-5. **Premiere target.** Is the destination the same highest-version "rough cut"
-   `.prproj` in the Edit folder that #16 already opens? And does "highest
-   sequence" mean the sequence whose name has the highest version, the
-   top/first sequence in the panel, or the active one?
-6. **Placement semantics.** "At the playhead marked with the corresponding shot
-   number" — do the rough-cut sequences already contain **sequence markers**
-   named/commented with each shot code? Should the clip be *inserted* (ripple),
-   *overwrite* a placeholder already there, or *replace footage* on an existing
-   clip? Which video track?
-7. **Premiere scripting feasibility.** Import is straightforward
-   (`app.project.importFiles`), but placing a clip on a specific track at a
-   marker uses the fragile QE DOM. Do we accept that, or scope a UXP-based
-   approach (Premiere's forward-looking scripting)? A short spike should confirm
-   before committing to the placement step.
-8. **Update vs. duplicate.** For "updating edits": if a shot's clip is already
-   in the sequence, replace/relink it rather than add a second copy?
+5. ~~**Premiere target.**~~ **Resolved:** the same highest-version "rough cut"
+   `.prproj` in the Edit folder that the *Open rough cut* action finds; the
+   top/first sequence in the panel is the reference sequence.
+6. **Placement semantics (step 4, open).** **Decided so far:** rather than
+   editing the existing cut in place, each run **creates a new sequence** and
+   places each shot's clip at that sequence's markers. **Still to pin down
+   before building placement:**
+   - Does the new sequence **duplicate the top rough-cut sequence** (so it
+     inherits the shot-coded markers and the existing edit) or start blank? If
+     blank, where do the per-shot markers come from?
+   - Are the markers **sequence markers named/commented with each shot code**,
+     so we can match clip → marker by code?
+   - At each marker, *overwrite* onto a video track (which track?) vs *insert*
+     (ripple)?
+7. ~~**Premiere scripting feasibility.**~~ **Resolved:** drive Premiere with
+   ExtendScript (CLI / BridgeTalk-style external execution) rather than a UXP
+   plugin. Import (`importFiles`) is done; the launch mechanism is isolated in
+   `run_premiere` and needs verifying on the real app. Timeline placement will
+   still rely on the fragile QE DOM — a short spike should confirm the
+   marker/overwrite calls before committing.
+8. ~~**Update vs. duplicate.**~~ **Resolved:** sidestepped by Q6's decision to
+   build a **new sequence each run**, so there is no in-place clip to
+   replace/relink.
 9. ~~**Dry Run.**~~ **Resolved:** the render orchestrator is dry-run by
    default and runs no AE scripting unless Dry Run is off.
 10. **Batching & progress.** Multi-select like the comp pipeline; rendering can
     be slow, so run on the background worker with per-shot progress — agreed?
     (Deferred to the GUI step.)
 
-## Suggested build order (once decided)
+## Suggested build order
 
-1. Resolve shot → highest `.aep` → main comp (questions 1, 2).
-2. Render to MP4 (question 3, 4) — standalone, verifiable on one shot.
-3. Import into Premiere footage bin (question 5) — standalone.
-4. Placement spike + implementation (questions 6, 7, 8).
+1. ~~Resolve shot → highest `.aep` → main comp (questions 1, 2).~~ **Done.**
+2. ~~Render to MP4 (question 3, 4) — standalone, verifiable on one shot.~~
+   **Done.**
+3. ~~Import into Premiere footage bin (question 5).~~ **Done** (this PR).
+4. Placement spike + implementation (question 6) — needs the remaining Q6
+   sub-decisions above.
 5. GUI action + queue + Dry Run wiring (questions 9, 10).
 
 Each step is independently testable and could land as its own PR.

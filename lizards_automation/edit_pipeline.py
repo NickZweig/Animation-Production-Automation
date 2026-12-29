@@ -8,10 +8,10 @@ versioned MP4 into the shot's Exports folder for import into the edit.
 Mirrors ``pipeline.py``'s safety model: idempotent versioned output, dry-run by
 default (logs the plan, runs no Adobe scripting), and a plain result object.
 
-The downstream steps from issue #11 -- importing the MP4 into Premiere and
-placing it at the shot's marker in the sequence -- are deliberately **not**
-implemented here yet; they depend on open design questions (see
-``docs/design/premiere-edit-import.md``). This module stops at the rendered MP4.
+The next step -- importing the rendered MP4 into the rough-cut Premiere
+project's footage bin -- is implemented by :func:`run_edit_import`. *Placing*
+the clip onto a sequence/timeline at the shot's marker is still a separate,
+unimplemented step (see ``docs/design/premiere-edit-import.md``).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional
 
-from .adobe import edit_export
+from .adobe import edit_export, premiere, premiere_edit
 from .models import Shot
 from .project_profile import DEFAULT_PROFILE, ProjectProfile
 from .versioning import highest_version, next_version
@@ -37,6 +37,17 @@ class EditExportResult:
     success: bool = False
     aep: Optional[Path] = None
     mp4: Optional[Path] = None
+    warnings: List[str] = field(default_factory=list)
+    error: Optional[str] = None
+
+
+@dataclass
+class EditImportResult:
+    """Outcome of importing one edit MP4 into the Premiere rough-cut project."""
+
+    mp4: str
+    success: bool = False
+    prproj: Optional[Path] = None
     warnings: List[str] = field(default_factory=list)
     error: Optional[str] = None
 
@@ -160,6 +171,75 @@ def run_edit_export(
         if not out_mp4.exists():
             result.warnings.append("Render reported done but no MP4 was found.")
             log("  WARN: render finished but the MP4 is missing — check AE/output module.")
+
+    result.success = True
+    log(f"  {tag}DONE.")
+    return result
+
+
+def run_edit_import(
+    mp4: Path,
+    edit_folder: Path,
+    dry_run: bool = True,
+    profile: ProjectProfile = DEFAULT_PROFILE,
+    log: LogFn = print,
+) -> EditImportResult:
+    """Import a rendered edit MP4 into the rough-cut project's footage bin.
+
+    Finds the highest-version rough-cut ``.prproj`` in ``edit_folder`` (the same
+    project the *Open rough cut* action launches) and imports ``mp4`` into the
+    profile's footage bin. Dry-run by default: with ``dry_run=True`` it only
+    logs the plan and runs no Premiere scripting. The import itself is
+    idempotent -- a clip already in the bin with the same path is skipped.
+
+    Parameters
+    ----------
+    mp4 : Path
+        The rendered edit MP4 to import (e.g. from :func:`run_edit_export`).
+    edit_folder : Path
+        The configured edit folder holding the rough-cut project.
+    dry_run : bool, optional
+        Log the plan without running Premiere.
+    profile : ProjectProfile, optional
+        The project profile to use.
+    log : callable, optional
+        Receives progress lines.
+
+    Returns
+    -------
+    EditImportResult
+        The targeted rough-cut project plus any warnings or error.
+    """
+    result = EditImportResult(mp4=mp4.name)
+    tag = "[DRY RUN] " if dry_run else ""
+    log(f"{tag}=== edit import: {mp4.name} ===")
+
+    rough_cut = premiere.find_rough_cut(edit_folder, profile)
+    if rough_cut is None:
+        result.error = premiere.describe_open(None, edit_folder)
+        log(f"  ERROR: {result.error}")
+        return result
+    result.prproj = rough_cut
+
+    if not mp4.exists():
+        result.warnings.append(f"MP4 not found: {mp4} — render it first.")
+        log(f"  WARN: {result.warnings[-1]}")
+
+    log(
+        f"  {tag}"
+        + premiere_edit.describe_import(rough_cut, profile.premiere_footage_bin, mp4)
+    )
+
+    if not dry_run:
+        try:
+            out = premiere_edit.import_mp4_to_premiere(
+                rough_cut, profile.premiere_footage_bin, mp4, profile
+            )
+            log("    Premiere:\n    " + out.replace("\n", "\n    "))
+        except Exception as e:  # surfaced, not swallowed
+            result.error = f"Premiere import failed: {e}"
+            log(f"  ERROR: {result.error}")
+            return result
 
     result.success = True
     log(f"  {tag}DONE.")

@@ -150,6 +150,45 @@ def run_after_effects(script_path: Path, app_name: str, timeout: int = 600) -> s
     return _run_osascript(applescript, timeout)
 
 
+def run_premiere(script_path: Path, app_name: str, timeout: int = 600) -> str:
+    """Execute a ``.jsx`` in Premiere Pro via AppleScript ``DoScriptFile``.
+
+    Premiere does **not** support the Photoshop-style ``do javascript`` path,
+    and its external scripting story is less standardised than After Effects':
+    the viable routes are this AppleScript ``DoScriptFile`` (mirroring the AE
+    bridge), a command-line ``es.processFile`` call against the Premiere binary,
+    or a BridgeTalk relay through Adobe Bridge. This implementation uses
+    ``DoScriptFile`` for consistency with the existing AE runner; because it
+    cannot be exercised headlessly in CI, **verify it against the installed
+    Premiere release** before relying on it. Should ``DoScriptFile`` prove
+    unavailable on the target version, swap the AppleScript body here for the
+    chosen alternative -- callers and the ExtendScript they pass are unaffected,
+    since results come back through a result file, not this return value.
+
+    Parameters
+    ----------
+    script_path : Path
+        The ExtendScript file to run.
+    app_name : str
+        The Premiere Pro ``.app`` bundle name to drive.
+    timeout : int, optional
+        Seconds to wait for the script.
+
+    Returns
+    -------
+    str
+        The ``osascript`` status output (Premiere reports results via files).
+    """
+    subprocess.run(["open", "-a", app_name], capture_output=True)
+    applescript = (
+        f'tell application "{app_name}"\n'
+        f"    activate\n"
+        f'    DoScriptFile "{script_path}"\n'
+        f"end tell"
+    )
+    return _run_osascript(applescript, timeout)
+
+
 def js_string(value: str) -> str:
     """Safely embed a Python string as a JS string literal."""
     return json.dumps(value)
