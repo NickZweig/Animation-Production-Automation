@@ -16,6 +16,8 @@ can be undone in one click.
 .venv/bin/python -m prod_manager plan all            # what it would do (changes nothing)
 .venv/bin/python -m prod_manager apply organise --yes
 .venv/bin/python -m prod_manager undo <journal path>
+.venv/bin/python -m prod_manager replay <journal path>           # reproduce a past run
+.venv/bin/python -m prod_manager replay <journal path> --script  # ...as a shell script
 .venv/bin/python -m prod_manager apps                # which creative apps are installed
 .venv/bin/python -m prod_manager notion-doctor       # diagnose Notion token / sharing / id
 .venv/bin/python -m prod_manager config --project ~/path/to/project
@@ -81,6 +83,21 @@ Every applied run writes a journal to
 in the GUI, or `python -m prod_manager undo <path>`, reverses every file action
 in it, newest first. **Notion writes are not reversed** — the previous value is
 recorded in the journal so it can be restored by hand.
+
+## Reproducing a run
+
+The same journal is a complete history of what was applied, so a past run can be
+reproduced:
+
+- `python -m prod_manager replay <journal>` previews the recorded actions;
+  add `--yes` to re-apply them (which writes a fresh, reversible journal).
+- `python -m prod_manager replay <journal> --script` prints an equivalent
+  `mkdir`/`mv`/`cp` shell script that reproduces the filesystem changes exactly
+  (Notion writes appear as comments, since they have no shell form).
+
+Replay re-runs the *same paths* that were recorded, so it reproduces a run on
+the same project — for example after an undo, or against a restored copy. It is
+not a cross-machine migration tool.
 
 ## Creative applications
 
