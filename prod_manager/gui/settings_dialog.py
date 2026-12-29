@@ -25,7 +25,10 @@ from animprod_core.profiles import ProductionProfile
 
 
 class SettingsDialog(QDialog):
+    """Modal dialog for editing the project root and Notion credentials."""
+
     def __init__(self, config: CoreConfig, profile: ProductionProfile, parent=None):
+        """Build the settings form, pre-filled from *config*."""
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(620)
@@ -95,12 +98,14 @@ class SettingsDialog(QDialog):
         layout.addWidget(buttons)
 
     def _browse(self) -> None:
+        """Pick the production root folder and put it in the project field."""
         start = self.project_edit.text() or str(Path.home())
         chosen = QFileDialog.getExistingDirectory(self, "Select the production root", start)
         if chosen:
             self.project_edit.setText(chosen)
 
     def _test(self) -> None:
+        """Test the entered Notion credentials and show the result in a dialog."""
         try:
             client = NotionClient(
                 self.token_edit.text().strip() or self.config.resolved_notion_token(),
@@ -113,6 +118,7 @@ class SettingsDialog(QDialog):
         QMessageBox.information(self, "Notion", message)
 
     def apply_to_config(self) -> CoreConfig:
+        """Write the form values back into the config, save it, and return it."""
         self.config.project_root = self.project_edit.text().strip()
         self.config.notion_token = self.token_edit.text().strip()
         self.config.notion_database_id = self.db_edit.text().strip()
