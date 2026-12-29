@@ -1,9 +1,6 @@
-# Project tooling configuration.
-#
-# Only linting/formatting config lives here for now; packaging metadata and
-# mypy/pytest config are tracked in their own issues (#19, #20). Ruff enforces
-# the repository code style: PEP 8 with a 99-character line limit (see
-# .claude/RULES.md).
+# Project tooling configuration for ruff (lint), mypy (types) and pytest.
+# Ruff enforces the repository code style: PEP 8 with a 99-character line
+# limit (see .claude/RULES.md). Packaging metadata is tracked separately.
 
 [tool.ruff]
 line-length = 99
@@ -38,3 +35,11 @@ disable_error_code = ["import-untyped"]
 [[tool.mypy.overrides]]
 module = "lizards_automation.gui.settings_dialog"
 ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-q"
+# The packages live at the repo root (no install step), so put it on sys.path
+# for both `pytest` and `python -m pytest`.
+pythonpath = ["."]
