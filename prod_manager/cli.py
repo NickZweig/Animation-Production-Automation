@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
+from animprod_core import history
 from animprod_core.config import CoreConfig
 from animprod_core.dcc.apps import probe_all
 from animprod_core.dcc.harmony import availability as harmony_availability
@@ -126,6 +127,41 @@ def cmd_undo(manager: ProdManager, args) -> int:
     return 0
 
 
+def cmd_replay(manager: ProdManager, args) -> int:
+    """Reproduce a previously applied run from its journal.
+
+    Default is a preview; ``--script`` prints an equivalent shell script, and
+    ``--yes`` re-applies the recorded actions (writing a fresh journal).
+    """
+    journal = Path(args.journal)
+    records = history.load_journal(journal)
+    if args.script:
+        print(history.to_shell_script(records), end="")
+        return 0
+
+    plan = history.records_to_plan(records)
+    print(f"\n{len(plan.actions)} recorded action(s) to replay:\n")
+    for action in plan.actions:
+        print(f"  {action.kind:7} {action.summary}")
+    if not args.yes:
+        print("\nRe-run with --yes to replay for real (writes a fresh journal),")
+        print("or --script to print an equivalent shell script.")
+        return 0
+
+    print(f"\nReplaying {len(plan.actions)} action(s)...\n")
+    report = history.replay(
+        journal,
+        manager.build_registry(),
+        dry_run=False,
+        journal_dir=manager.config.journal_dir(),
+        log=print,
+    )
+    print(f"\nreplayed={report.applied} failed={report.failed}")
+    if report.journal_path:
+        print(f"journal: {report.journal_path}")
+    return 1 if report.failed else 0
+
+
 def cmd_notion_doctor(manager: ProdManager, args) -> int:
     """Diagnose 'it cannot find my database' without changing anything."""
     client = manager.client
@@ -196,6 +232,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("undo", help="Reverse a previously applied run")
     p.add_argument("journal")
 
+    p = sub.add_parser("replay", help="Reproduce a previously applied run from its journal")
+    p.add_argument("journal")
+    p.add_argument("--yes", action="store_true", help="Re-apply the recorded actions for real")
+    p.add_argument("--script", action="store_true",
+                   help="Print an equivalent shell script instead of replaying")
+
     sub.add_parser("apps", help="Report which creative apps are installed")
     sub.add_parser("notion-doctor",
                    help="Diagnose Notion token / sharing / database id problems")
@@ -214,8 +256,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     handlers = {
         "status": cmd_status, "plan": cmd_plan, "apply": cmd_apply,
-        "undo": cmd_undo, "apps": cmd_apps, "config": cmd_config,
-        "notion-doctor": cmd_notion_doctor,
+        "undo": cmd_undo, "replay": cmd_replay, "apps": cmd_apps,
+        "config": cmd_config, "notion-doctor": cmd_notion_doctor,
     }
     return handlers[args.command](manager, args)
 
