@@ -10,6 +10,8 @@ These are rules for the agent to follow while working on this repository
 
 * You may work on any issues currently posted to the github with the `Todo` tag.  You may make comments on other issues or PRs as well following the above rules.  When working on these issues, continue to follow the rules above with regards to opening new pull requests.  You may also open your own issues if necessary or if it is a reasonable course of action (for example, requesting a new feature that could improve the interface that was noticed during a coding session).
 
+* When a pull request is merged while its description or comments still contain unanswered questions (for example, open design questions deferred to a future step), open a new issue that collects those unanswered questions so they are not lost.  Tag the issue `Todo`, title it so it is clearly a follow-up (for example, `Follow-up: unanswered questions from PR #NN`), and in the body quote each unanswered question and link back to the merged pull request.  Do this as soon as the merge is noticed (for example, during a routine repo check), so the maintainers do not have to remember which questions were missed.
+
 * Before working on a new feature, always fetch the remote and update the local with the remote's master.  Always work on new features in a separate branch.
 
 # Code Style
