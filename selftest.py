@@ -14,6 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from animprod_core.dcc import version_check
 from animprod_core.fsops import register_file_executors, undo_journal
 from animprod_core.naming import build_name, next_version, parse_name
 from animprod_core.plan import ExecutorRegistry, apply_plan
@@ -271,6 +272,38 @@ def test_premiere_launch() -> None:
         apps.subprocess.run = original_run
 
 
+def test_version_check() -> None:
+    print("adobe version check")
+    baseline = {"photoshop": 2026, "after effects": 2026}
+
+    # Simulate a newer Photoshop but an up-to-date After Effects.
+    installed = {
+        "photoshop": Path("/Applications/Adobe Photoshop 2027/Adobe Photoshop 2027.app"),
+        "after effects": Path("/Applications/Adobe After Effects 2026/AE.app"),
+    }
+    original = version_check.find_app
+    version_check.find_app = lambda *frags: installed.get(frags[0])
+    try:
+        notices = version_check.detect_newer(baseline)
+        check("one app flagged", [n.app for n in notices], ["Photoshop"])
+        check("installed year parsed", notices[0].installed_year, 2027)
+        url = version_check.issue_url(notices)
+        check("issue url is a new-issue link", "/issues/new?" in url, True)
+        check("issue url names the app", "Photoshop+2027" in url, True)
+
+        # Nothing newer than baseline -> no notices.
+        version_check.find_app = lambda *frags: Path(
+            "/Applications/Adobe Photoshop 2026/x.app"
+        )
+        check("nothing flagged when at baseline", version_check.detect_newer(baseline), [])
+
+        # App not installed -> no notice, no error.
+        version_check.find_app = lambda *frags: None
+        check("missing app is ignored", version_check.detect_newer(baseline), [])
+    finally:
+        version_check.find_app = original
+
+
 def main() -> int:
     print("Production manager self-test\n")
     test_naming()
@@ -282,6 +315,7 @@ def main() -> int:
     test_sync_guardrails()
     test_app_resolution()
     test_premiere_launch()
+    test_version_check()
 
     print()
     if FAILURES:

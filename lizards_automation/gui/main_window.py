@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from animprod_core.dcc import version_check
+
 from .. import APP_NAME, __version__
 from ..adobe import premiere
 from ..app_config import AppConfig
@@ -101,6 +103,25 @@ class MainWindow(QMainWindow):
         if self.config.dry_run:
             self.log("DRY RUN is ON — the pipeline will only log actions. "
                      "Turn it off in Settings to drive Photoshop/After Effects.")
+        self._check_adobe_versions()
+
+    def _check_adobe_versions(self):
+        """Log a notice if a newer Adobe release is installed than tested.
+
+        Read-only and best-effort: never blocks startup and swallows any
+        error from probing the installed apps. Follows propose-then-apply --
+        it only notifies and offers a pre-filled issue URL, acting on nothing.
+        """
+        try:
+            notices = version_check.detect_newer()
+        except Exception:  # probing /Applications must never break the UI
+            return
+        if not notices:
+            return
+        self.log("Newer Adobe version(s) detected than the code was tested on:")
+        for notice in notices:
+            self.log(f"  • {notice.describe()}")
+        self.log(f"  File a compatibility issue: {version_check.issue_url(notices)}")
 
     # ---- construction -----------------------------------------------------
     def _build_toolbar(self):
