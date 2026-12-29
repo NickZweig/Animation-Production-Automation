@@ -121,6 +121,7 @@ def run_pipeline(
             log("  WARN: BG library folder not set; skipping BG import.")
         else:
             for bg_name in n.bgs:
+                bg_target: Optional[Path] = None
                 if bg_to_psd_enabled:
                     # Convert (or reuse) a PSD in the BG's folder, import that.
                     bg_src = bg_library.resolve_bg_source(bg_library_path, bg_name, profile)
@@ -155,6 +156,7 @@ def run_pipeline(
                             continue
                         result.warnings.append(f"No PSD for BG '{bg_name}'; imported raw image.")
                         log(f"  BG->PSD off — no PSD found, importing raw BG {bg_target.name}.")
+                assert bg_target is not None  # set by both branches before here
                 imports.append(
                     ae.ImportItem(bg_target, profile.ae_bin_bg, label=f"BG {bg_target.name}")
                 )
