@@ -34,8 +34,11 @@ decisions below locked in:
 - **Dry Run** — on by default: the orchestrator logs the plan and runs no AE
   scripting unless `dry_run=False` (answers Q9).
 
-Not yet built: the GUI *Export to Edit* action (step 5) and everything from
-"import into Premiere" onward (steps 3–4). The module stops at the rendered MP4.
+A GUI **Render for Edit** toolbar action (Lizards main window) runs the render
+over the checked shots on a background worker, honouring Dry Run — the
+render-only half of step 5. Not yet built: everything from "import into
+Premiere" onward (steps 3–4) and the Premiere half of the GUI action. The
+process stops at the rendered MP4.
 
 ## Goal
 
