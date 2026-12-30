@@ -149,9 +149,18 @@ def test_dev_dependencies_match_requirements_dev() -> None:
 
 
 def test_configured_packages_are_discoverable() -> None:
-    """The configured include patterns discover the three project packages."""
-    from setuptools import find_packages
+    """Each project package exists on disk and matches an include pattern.
 
-    found = set(find_packages(where=str(REPO_ROOT), include=_include_patterns()))
-    missing = EXPECTED_PACKAGES - found
-    assert not missing, f"packages not discovered by pyproject include patterns: {missing}"
+    Validates the packaging config without importing ``setuptools`` (which is
+    not installed on every CI runner, e.g. Python 3.12): every expected package
+    must have an ``__init__.py`` and be matched by one of the configured
+    ``[tool.setuptools.packages.find].include`` glob patterns.
+    """
+    import fnmatch
+
+    patterns = _include_patterns()
+    for pkg in EXPECTED_PACKAGES:
+        assert (REPO_ROOT / pkg / "__init__.py").is_file(), f"not a package: {pkg}"
+        assert any(fnmatch.fnmatch(pkg, pat) for pat in patterns), (
+            f"{pkg} not matched by include patterns {patterns}"
+        )
