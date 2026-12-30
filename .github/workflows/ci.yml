@@ -38,20 +38,8 @@ jobs:
       - name: Ruff (lint)
         run: ruff check .
 
-      # mypy config arrives with #19; run it once present.
       - name: Mypy (type-check)
-        run: |
-          if grep -q '\[tool.mypy\]' pyproject.toml; then
-            mypy
-          else
-            echo "mypy config not on main yet (pending #19) -- skipping."
-          fi
+        run: mypy
 
-      # The tests/ suite arrives with #20; run it once present.
       - name: Pytest
-        run: |
-          if [ -d tests ]; then
-            pytest
-          else
-            echo "tests/ not on main yet (pending #20) -- skipping."
-          fi
+        run: pytest
