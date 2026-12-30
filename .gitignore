@@ -13,3 +13,9 @@ Lizards_Automation.zip
 # docs build artifacts (Sphinx output + autosummary-generated stubs)
 docs/_build/
 docs/api/generated/
+
+# Python packaging build artifacts (from pip install -e . / builds)
+build/
+dist/
+*.egg-info/
+.eggs/

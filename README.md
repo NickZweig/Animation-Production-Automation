@@ -115,10 +115,13 @@ Lizards under `~/.lizards_automation/config.json`, Production Manager under
 ## Development
 
 ```bash
-pip install -r requirements.txt   # runtime deps (PySide6, requests)
+pip install -e ".[dev]"           # editable project + runtime & dev deps
 ruff check .                      # lint (config in pyproject.toml)
 python selftest.py                # fast, hermetic test suite
 ```
+
+`requirements.txt` / `requirements-dev.txt` remain the dependency source of
+truth; `pyproject.toml` mirrors them (a regression test keeps the two in sync).
 
 Code style is PEP 8 with a 99-character line limit and numpy-style docstrings.
 See [SETUP.md](SETUP.md) for the full developer setup and the

@@ -1,6 +1,39 @@
-# Project tooling configuration for ruff (lint), mypy (types) and pytest.
-# Ruff enforces the repository code style: PEP 8 with a 99-character line
-# limit (see .claude/RULES.md). Packaging metadata is tracked separately.
+# Packaging metadata and project tooling (ruff, mypy, pytest).
+#
+# The dependency source of truth stays in requirements.txt (runtime) and
+# requirements-dev.txt (dev); the [project] tables below mirror them, and
+# tests/test_packaging.py fails if the two ever drift apart.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "animation-production-automation"
+version = "0.1.0"
+description = "macOS desktop automation for the Lizards animation production (PySide6 apps + headless core)."
+readme = "README.md"
+requires-python = ">=3.9"
+# Runtime dependencies — kept in sync with requirements.txt (the source of
+# truth); see tests/test_packaging.py.
+dependencies = [
+    "PySide6>=6.6",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+# Development/test dependencies — kept in sync with requirements-dev.txt.
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.8",
+]
+
+[tool.setuptools.packages.find]
+# Ship the three importable packages (and their subpackages). The `.app`
+# bundles, TEST/, docs/ and tests/ are deliberately excluded.
+where = ["."]
+include = ["animprod_core*", "lizards_automation*", "prod_manager*"]
 
 [tool.ruff]
 line-length = 99
