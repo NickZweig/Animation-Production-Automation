@@ -21,10 +21,51 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from animprod_core.dcc.apps import resolve_app_name
+from animprod_core.dcc.apps import find_app
 
 from ..project_profile import DEFAULT_PROFILE, ProjectProfile
 from . import extendscript as es
+
+
+def _resolve_premiere_app(profile: ProjectProfile) -> str:
+    """Resolve the Premiere Pro bundle to drive, requiring the pinned version.
+
+    Unlike the version-agnostic fallback used for other DCCs, Premiere's
+    scripting support is version-specific -- recent releases drop the
+    ExtendScript ``DoScriptFile`` bridge entirely (see issue #62). Silently
+    falling back to a newer installed Premiere that lacks scripting produces a
+    cryptic AppleScript terminology error deep inside a run, so this resolver
+    instead requires the configured version to actually be installed and
+    reports a clear, actionable error when it is not.
+
+    Parameters
+    ----------
+    profile : ProjectProfile
+        Supplies the pinned Premiere bundle name (``premiere_app_name``).
+
+    Returns
+    -------
+    str
+        The installed Premiere ``.app`` bundle stem to drive.
+
+    Raises
+    ------
+    animprod_core.dcc.extendscript.AdobeScriptError
+        If the pinned Premiere bundle is not installed on this machine.
+    """
+    preferred = profile.premiere_app_name
+    bundle = find_app(preferred) if preferred else None
+    if bundle is not None:
+        return bundle.stem
+    raise es.AdobeScriptError(
+        f"Premiere Pro bundle '{preferred}' is not installed. Premiere's "
+        f"scripting bridge (DoScriptFile) is version-specific and recent "
+        f"releases drop it, so the pinned version must be installed rather "
+        f"than silently substituting another release (see issue #62). Install "
+        f"it, or set profile.premiere_app_name to an installed version that "
+        f"supports ExtendScript."
+    )
+
 
 _IMPORT_JS = r"""
 var PRPROJ = __PRPROJ__;
@@ -165,7 +206,7 @@ def import_mp4_to_premiere(
         result_file.unlink()
     script = build_import_script(prproj, footage_bin, mp4, result_file)
     path = es.write_script(f"primport_{mp4.stem}.jsx", script)
-    app_name = resolve_app_name(profile.premiere_app_name, "premiere")
+    app_name = _resolve_premiere_app(profile)
     es.run_premiere(path, app_name)
     if result_file.exists():
         return result_file.read_text(encoding="utf-8")
@@ -404,7 +445,7 @@ def place_shots_in_sequence(
         result_file,
     )
     path = es.write_script("prplace.jsx", script)
-    app_name = resolve_app_name(profile.premiere_app_name, "premiere")
+    app_name = _resolve_premiere_app(profile)
     es.run_premiere(path, app_name)
     if result_file.exists():
         return result_file.read_text(encoding="utf-8")
@@ -520,7 +561,7 @@ def probe_premiere_host(
         result_file.unlink()
     script = build_probe_script(result_file, prproj)
     path = es.write_script("prprobe.jsx", script)
-    app_name = resolve_app_name(profile.premiere_app_name, "premiere")
+    app_name = _resolve_premiere_app(profile)
     es.run_premiere(path, app_name)
     if result_file.exists():
         return result_file.read_text(encoding="utf-8")
