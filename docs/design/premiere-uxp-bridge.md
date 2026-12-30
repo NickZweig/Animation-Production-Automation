@@ -88,6 +88,53 @@ b. **localhost WebSocket / HTTP server in the plugin** — more responsive, but
    cut" still works, as it uses `open -a`, not scripting). Acceptable?
    (assuming: yes)
 
+## UXP `premierepro` API coverage (verified 2026-12-30)
+
+Checked against Adobe's UXP Premiere reference and developer-forum reports.
+The three operations map to UXP as follows:
+
+- **Import into a bin** — *supported.* `Project.importFiles(filePaths,
+  suppressUI, targetBin)` (since Premiere 25.6) imports into a target bin (a
+  `ProjectItem` with `type === 2`; cast via `FolderItem.cast`, or make one
+  with `createBin`). Caveat: it returns only a boolean, not the new
+  `ProjectItem` — to get a handle, snapshot `rootItem.getItems()` before/after
+  and diff, or use `findItemsMatchingMediaPath()` (which also gives the
+  idempotency check "already imported?").
+- **Overwrite a clip at a marker** — *supported.*
+  `SequenceEditor.createOverwriteItemAction(projectItem, time,
+  videoTrackIndex, audioTrackIndex)` built with `TickTime.createWithSeconds`,
+  executed inside `project.executeTransaction` / `executeProjectTransaction`.
+  Marker lookup: `Markers.getMarkers(sequence)` (static, since 25.6) →
+  `.getMarkers()` → `Marker[]`; find the one whose name equals the shot code
+  and use its time.
+- **Duplicate the rough-cut sequence** — ⚠️ **RISK.**
+  `Sequence.createCloneAction()` exists, but developer reports say there is no
+  documented/working way to *execute* the returned Action (`dispatchEvent`
+  throws "Illegal Parameter type" on 25.6.4). This is the same fragile
+  operation the ExtendScript path hedged (`clone()` vs the QE fallback). If
+  cloning can't be executed on 2026, the fallback is to **build the edit
+  sequence fresh** (e.g. `project.createSequenceFromMedia`) and re-create the
+  needed markers/structure, rather than duplicating the rough cut.
+
+### Transport caveat (revisits Q2)
+
+UXP's filesystem access is sandboxed (arbitrary paths need a persisted token),
+so a plugin **watching an external temp file** may be constrained. The proven
+community pattern is a **localhost WebSocket / HTTP bridge** (the panel
+connects to a local server). UXP network access and `launchProcess` are both
+permission-gated in `manifest.json`, and launching an external process prompts
+the user for consent. This argues for a localhost socket over watched files.
+
+### New open questions (from the verification)
+
+7. **Sequence duplication** — if `createCloneAction` can't be executed on
+   2026, is building the edit sequence fresh (`createSequenceFromMedia` +
+   re-created markers) acceptable instead of cloning the rough cut? (assuming:
+   yes — fall back to a fresh sequence if clone is unusable)
+8. **Transport (revisits Q2)** — given UXP's FS sandbox, use a **localhost
+   socket** bridge (the proven community pattern) instead of watched files?
+   (assuming: yes — localhost socket)
+
 ## Explicitly not doing
 
 - Reinstalling Premiere 2025 (not available to this project).
