@@ -28,7 +28,9 @@ you use the app (closing it quits the app).
 ```
 
 The first launch creates a local virtual environment (`.venv/`) and installs
-PySide6 + requests — this takes a minute. Every launch after that is instant.
+the project with `pip install -e .` — an editable install that pulls in the
+runtime dependencies (PySide6 + requests) *and* the packages themselves. This
+takes a minute. Every launch after that is instant.
 
 There's also a **`Lizards Automation.app`** bundle (nicer icon, no Terminal).
 Because it isn't from the App Store, macOS may block it the first time —
@@ -62,10 +64,12 @@ this package).
 
 ## Linting & tests
 
-Development tools live in `requirements-dev.txt`:
+Development tools live in `requirements-dev.txt` (the source of truth, mirrored
+by the `dev` extra in `pyproject.toml`). Either of these installs them:
 
 ```bash
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt   # dev tools only
+pip install -e ".[dev]"               # editable project + dev tools
 ```
 
 Code style follows PEP 8 with a 99-character line limit, enforced by
