@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from lizards_automation import edit_pipeline
-from lizards_automation.adobe import edit_export
+from lizards_automation.adobe import edit_export, premiere, premiere_edit
 from lizards_automation.models import NotionInfo, Shot
 from lizards_automation.notion import NotionClient, NotionRow
 from lizards_automation.project_profile import DEFAULT_PROFILE as LIZ
@@ -19,6 +19,25 @@ def _shot(root: Path, code: str = "A00006", *, ready: bool = True) -> Shot:
     folder.mkdir(parents=True, exist_ok=True)
     notion = NotionInfo(found=True, edit_ready=ready)
     return Shot(base_code=code, folder=folder, notion=notion)
+
+
+def _ready_shot_with_comp(root: Path, code: str) -> Shot:
+    """Build a ready-for-edit shot with a single composited ``.aep`` on disk."""
+    shot = _shot(root, code, ready=True)
+    comp = shot.folder / LIZ.composite_subfolder
+    comp.mkdir()
+    (comp / f"SH_{code}.aep").write_text("x")
+    return shot
+
+
+def _edit_folder(root: Path, *, with_rough_cut: bool = True) -> Path:
+    """Build an edit folder, optionally with a versioned rough-cut project."""
+    edit = root / "02_EDIT"
+    edit.mkdir(parents=True, exist_ok=True)
+    if with_rough_cut:
+        (edit / "LIZARDS_rough cut_v001.prproj").write_text("x")
+        (edit / "LIZARDS_rough cut_v002.prproj").write_text("x")
+    return edit
 
 
 # ---- resolve_main_aep -----------------------------------------------------
@@ -193,3 +212,112 @@ def test_build_index_sets_edit_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     assert index["A00007"].edit_ready is False
     assert Shot(base_code="A00006", folder=Path("/x"),
                 notion=index["A00006"]).ready_for_edit is True
+
+
+# ---- run_edit_to_premiere (full flow: render -> import -> place) -----------
+def _block_all_bridges(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail the test if any AE/Premiere scripting bridge is actually invoked."""
+    def _boom(*a: object, **k: object) -> str:
+        raise AssertionError("no Adobe scripting may run in dry-run")
+    monkeypatch.setattr(edit_export, "render_comp_to_mp4", _boom)
+    monkeypatch.setattr(premiere_edit, "import_mp4_to_premiere", _boom)
+    monkeypatch.setattr(premiere_edit, "place_shots_in_sequence", _boom)
+
+
+def test_run_edit_to_premiere_dry_run_plans_all_steps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dry-run plans render, import and placement for every ready shot."""
+    _block_all_bridges(monkeypatch)
+    shots = [_ready_shot_with_comp(tmp_path, "A00006"),
+             _ready_shot_with_comp(tmp_path, "A00007")]
+    edit = _edit_folder(tmp_path)
+    logs: list = []
+    summary = edit_pipeline.run_edit_to_premiere(
+        shots, edit, dry_run=True, log=logs.append
+    )
+    assert [r.success for r in summary.exports] == [True, True]
+    assert len(summary.imports) == 2 and all(i.success for i in summary.imports)
+    assert summary.placement is not None
+    assert summary.placement.success and summary.placement.count == 2
+    assert any("DRY RUN" in line for line in logs)
+
+
+def test_run_edit_to_premiere_skips_premiere_without_edit_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no edit folder, rendering still runs but Premiere steps are skipped."""
+    _block_all_bridges(monkeypatch)
+    shots = [_ready_shot_with_comp(tmp_path, "A00006")]
+    logs: list = []
+    summary = edit_pipeline.run_edit_to_premiere(
+        shots, None, dry_run=True, log=logs.append
+    )
+    assert summary.exports and summary.exports[0].success
+    assert summary.imports == [] and summary.placement is None
+    assert any("no Edit folder" in line for line in logs)
+
+
+def test_run_edit_to_premiere_excludes_unready_shots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A not-ready shot is skipped and never reaches import or placement."""
+    _block_all_bridges(monkeypatch)
+    ready = _ready_shot_with_comp(tmp_path, "A00006")
+    not_ready = _shot(tmp_path, "A00007", ready=False)
+    edit = _edit_folder(tmp_path)
+    summary = edit_pipeline.run_edit_to_premiere(
+        [ready, not_ready], edit, dry_run=True, log=lambda _m: None
+    )
+    assert summary.exports[0].success and summary.exports[1].skipped
+    assert len(summary.imports) == 1
+    assert summary.placement is not None and summary.placement.count == 1
+
+
+def test_run_edit_to_premiere_no_rendered_shots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When nothing renders there is no import and no placement."""
+    _block_all_bridges(monkeypatch)
+    edit = _edit_folder(tmp_path)
+    summary = edit_pipeline.run_edit_to_premiere(
+        [_shot(tmp_path, "A00007", ready=False)], edit, dry_run=True, log=lambda _m: None
+    )
+    assert summary.imports == [] and summary.placement is None
+
+
+def test_run_edit_to_premiere_live_chains_all_bridges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With dry_run off, each shot is rendered, imported and placed via the bridges."""
+    shots = [_ready_shot_with_comp(tmp_path, "A00006"),
+             _ready_shot_with_comp(tmp_path, "A00007")]
+    edit = _edit_folder(tmp_path)
+    calls = {"render": 0, "import": 0, "place": 0}
+
+    def _fake_render(aep: Path, folder: str, code: str, out: Path, profile: object) -> str:
+        calls["render"] += 1
+        out.write_bytes(b"\x00")  # the rendered MP4 appears
+        return "RENDERED"
+
+    def _fake_import(prproj: Path, bin_name: str, mp4: Path, profile: object) -> str:
+        calls["import"] += 1
+        return "IMPORTED"
+
+    def _fake_place(prproj: Path, placements: object, profile: object) -> str:
+        calls["place"] += 1
+        return "PLACED"
+
+    monkeypatch.setattr(edit_export, "render_comp_to_mp4", _fake_render)
+    monkeypatch.setattr(premiere_edit, "import_mp4_to_premiere", _fake_import)
+    monkeypatch.setattr(premiere_edit, "place_shots_in_sequence", _fake_place)
+
+    summary = edit_pipeline.run_edit_to_premiere(
+        shots, edit, dry_run=False, log=lambda _m: None
+    )
+    assert calls == {"render": 2, "import": 2, "place": 1}
+    assert all(r.success for r in summary.exports)
+    assert all(i.success for i in summary.imports)
+    assert summary.placement is not None and summary.placement.count == 2
+    # The real rough cut was resolved, not a stub.
+    assert summary.placement.prproj == premiere.find_rough_cut(edit, LIZ)

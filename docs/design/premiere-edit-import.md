@@ -4,10 +4,11 @@ orphan: true
 
 # Design note: Premiere edit import (#11)
 
-**Status: pipeline implemented — render (steps 1–2), Premiere import (step 3)
-and timeline placement (step 4) all landed. Remaining: wire the import +
-placement into the GUI action (step 5), and verify the Premiere scripting
-calls against the installed app.**
+**Status: feature implemented — render (steps 1–2), Premiere import (step 3),
+timeline placement (step 4) and the GUI *Render for Edit* flow (step 5) all
+landed. Remaining: verify the Premiere scripting calls (`DoScriptFile` + the
+sequence-duplication call) against a real installed Premiere before the live
+path is trusted.**
 
 This note sketches a plan for the "export composited shots into the edit"
 feature requested in issue #11, and lists the decisions needed before building
@@ -168,7 +169,13 @@ remaining open questions all concern the Premiere import/placement steps:
 3. ~~Import into Premiere footage bin (question 5).~~ **Done.**
 4. ~~Placement: duplicate top sequence, overwrite at shot-code markers
    (question 6).~~ **Done** (this PR).
-5. GUI action + queue + Dry Run wiring (questions 9, 10) — the render-only
-   half exists; still to wire import + placement into it.
+5. ~~GUI action + queue + Dry Run wiring (questions 9, 10).~~ **Done.** The
+   *Render for Edit* action now runs the full flow — render → import → place —
+   over the checked shots on the background worker with per-shot progress
+   (Q10: multi-select + background worker), via
+   `edit_pipeline.run_edit_to_premiere`. Dry Run still gates all Adobe
+   scripting. **Pending:** the ExtendScript Premiere host (`DoScriptFile`) and
+   the sequence-duplication call still need verifying on a real Premiere
+   install before the live path can be trusted.
 
 Each step is independently testable and could land as its own PR.

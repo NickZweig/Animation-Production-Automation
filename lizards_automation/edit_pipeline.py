@@ -12,6 +12,8 @@ Importing the rendered MP4 into the rough-cut Premiere project's footage bin is
 :func:`run_edit_import`; placing the imported clips onto a duplicated sequence
 at their shot-code markers is :func:`run_edit_place`. Together these cover
 issue #11's steps 1-4 (the render, the import, and the timeline placement).
+:func:`run_edit_to_premiere` chains all three over a batch of shots -- the
+flow the GUI's *Render for Edit* action runs.
 """
 
 from __future__ import annotations
@@ -61,6 +63,26 @@ class EditPlaceResult:
     prproj: Optional[Path] = None
     warnings: List[str] = field(default_factory=list)
     error: Optional[str] = None
+
+
+@dataclass
+class EditRunSummary:
+    """Combined outcome of the full edit-export flow over several shots.
+
+    Attributes
+    ----------
+    exports : list of EditExportResult
+        Per-shot render outcomes (steps 1-2).
+    imports : list of EditImportResult
+        Per-shot Premiere import outcomes (step 3), for the shots that rendered.
+    placement : EditPlaceResult or None
+        The single placement outcome (step 4), or ``None`` when nothing was
+        placed (no shots rendered, or no edit folder was configured).
+    """
+
+    exports: List[EditExportResult] = field(default_factory=list)
+    imports: List[EditImportResult] = field(default_factory=list)
+    placement: Optional[EditPlaceResult] = None
 
 
 def resolve_main_aep(shot: Shot, profile: ProjectProfile = DEFAULT_PROFILE) -> Optional[Path]:
@@ -331,3 +353,97 @@ def run_edit_place(
     result.success = True
     log(f"  {tag}DONE.")
     return result
+
+
+def run_edit_to_premiere(
+    shots: List[Shot],
+    edit_folder: Optional[Path],
+    dry_run: bool = True,
+    profile: ProjectProfile = DEFAULT_PROFILE,
+    log: LogFn = print,
+    *,
+    require_ready: bool = True,
+) -> EditRunSummary:
+    """Render, import and place a batch of shots for the edit (issue #11).
+
+    The full edit-export flow behind the GUI's *Render for Edit* action: for
+    each shot render its main comp to a versioned MP4
+    (:func:`run_edit_export`), import each rendered MP4 into the rough-cut
+    project's footage bin (:func:`run_edit_import`), then place the imported
+    clips onto a freshly duplicated sequence at their shot-code markers
+    (:func:`run_edit_place`). Dry-run by default: with ``dry_run=True`` every
+    step only logs its plan and runs no After Effects or Premiere scripting.
+
+    Only shots that render (or, in dry-run, resolve a planned MP4) are carried
+    into the import, and only shots that import successfully are carried into
+    the placement, so one shot's failure never blocks the rest.
+
+    Parameters
+    ----------
+    shots : list of Shot
+        The shots to export to the edit.
+    edit_folder : Path or None
+        The configured edit folder holding the rough-cut project. When
+        ``None``, rendering still runs but the Premiere import and placement
+        steps are skipped with a warning.
+    dry_run : bool, optional
+        Log the plan for every step without running After Effects or Premiere.
+    profile : ProjectProfile, optional
+        The project profile to use.
+    log : callable, optional
+        Receives progress lines.
+    require_ready : bool, optional
+        Passed through to :func:`run_edit_export`; when true a shot not flagged
+        *ready for edit* is skipped rather than rendered.
+
+    Returns
+    -------
+    EditRunSummary
+        The per-shot render and import results and the single placement result.
+    """
+    tag = "[DRY RUN] " if dry_run else ""
+    total = len(shots)
+    exports: List[EditExportResult] = []
+    for i, shot in enumerate(shots, 1):
+        if total > 1:
+            log(f"########## [{i}/{total}] {shot.display_name} ##########")
+        exports.append(
+            run_edit_export(
+                shot,
+                dry_run=dry_run,
+                profile=profile,
+                log=log,
+                require_ready=require_ready,
+            )
+        )
+
+    # Shots that produced (or, in dry-run, planned) an MP4 feed the next steps.
+    rendered = [(s, r) for s, r in zip(shots, exports) if r.success and r.mp4 is not None]
+
+    imports: List[EditImportResult] = []
+    if not rendered:
+        log(f"{tag}No shots rendered — nothing to import or place.")
+        return EditRunSummary(exports=exports, imports=imports, placement=None)
+
+    if edit_folder is None:
+        log(
+            "WARN: no Edit folder configured — skipping Premiere import and "
+            "placement. Set it in Manage Projects."
+        )
+        return EditRunSummary(exports=exports, imports=imports, placement=None)
+
+    for shot, res in rendered:
+        assert res.mp4 is not None  # guaranteed by the filter above
+        imports.append(
+            run_edit_import(res.mp4, edit_folder, dry_run=dry_run, profile=profile, log=log)
+        )
+
+    placements: List[Tuple[str, Path]] = []
+    for (shot, res), imp in zip(rendered, imports):
+        if imp.success and res.mp4 is not None:
+            placements.append((shot.base_code, res.mp4))
+
+    placement = run_edit_place(
+        placements, edit_folder, dry_run=dry_run, profile=profile, log=log
+    )
+    return EditRunSummary(exports=exports, imports=imports, placement=placement)
