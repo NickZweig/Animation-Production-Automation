@@ -222,6 +222,10 @@ def test_probe_premiere_host_reads_result(monkeypatch: pytest.MonkeyPatch) -> No
         result_file.write_text("VERSION:25.0\nHANDSHAKE:ok", encoding="utf-8")
         return "ok"
 
+    # Pretend the pinned Premiere is installed so resolution succeeds without
+    # depending on what is installed on the test machine.
+    bundle = Path("/Applications/Adobe Premiere Pro 2026/Adobe Premiere Pro 2026.app")
+    monkeypatch.setattr(premiere_edit, "find_app", lambda *_: bundle)
     monkeypatch.setattr(premiere_edit.es, "run_premiere", _fake_run)
     out = premiere_edit.probe_premiere_host(LIZ)
     assert "HANDSHAKE:ok" in out and "VERSION:25.0" in out
@@ -264,3 +268,38 @@ def test_run_edit_place_live_calls_bridge(
     assert len(calls) == 1
     assert calls[0][0].name == "LIZARDS_rough cut_v002.prproj"
     assert [c for c, _ in calls[0][1]] == ["A00006", "A00007"]
+
+
+# ---- Premiere app resolution + bridge error legibility (#62) ---------------
+def test_resolve_premiere_app_returns_installed_stem(monkeypatch) -> None:
+    """When the pinned Premiere is installed, its bundle stem is returned."""
+    bundle = Path("/Applications/Adobe Premiere Pro 2026/Adobe Premiere Pro 2026.app")
+    monkeypatch.setattr(premiere_edit, "find_app", lambda *_: bundle)
+    assert premiere_edit._resolve_premiere_app(LIZ) == "Adobe Premiere Pro 2026"
+
+
+def test_resolve_premiere_app_raises_when_not_installed(monkeypatch) -> None:
+    """A missing pinned Premiere raises a clear error citing #62, not a fallback."""
+    monkeypatch.setattr(premiere_edit, "find_app", lambda *_: None)
+    with pytest.raises(premiere_edit.es.AdobeScriptError) as excinfo:
+        premiere_edit._resolve_premiere_app(LIZ)
+    msg = str(excinfo.value)
+    assert "not installed" in msg
+    assert "#62" in msg
+
+
+def test_run_premiere_wraps_terminology_error(monkeypatch) -> None:
+    """A -2741 AppleScript terminology error is re-raised with #62 guidance."""
+    from animprod_core.dcc import extendscript as es
+
+    monkeypatch.setattr(es.subprocess, "run", lambda *a, **k: None)
+
+    def _boom(_script: str, _timeout: int) -> str:
+        raise es.AdobeScriptError('73:74: syntax error: ... found """. (-2741)')
+
+    monkeypatch.setattr(es, "_run_osascript", _boom)
+    with pytest.raises(es.AdobeScriptError) as excinfo:
+        es.run_premiere(Path("/tmp/x.jsx"), "Adobe Premiere Pro 2027")
+    msg = str(excinfo.value)
+    assert "DoScriptFile" in msg
+    assert "#62" in msg

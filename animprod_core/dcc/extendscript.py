@@ -186,7 +186,22 @@ def run_premiere(script_path: Path, app_name: str, timeout: int = 600) -> str:
         f'    DoScriptFile "{script_path}"\n'
         f"end tell"
     )
-    return _run_osascript(applescript, timeout)
+    try:
+        return _run_osascript(applescript, timeout)
+    except AdobeScriptError as e:
+        msg = str(e)
+        # -2740/-2741 are AppleScript terminology (compile) errors: the app
+        # does not expose the DoScriptFile command. Recent Premiere releases
+        # drop ExtendScript/AppleScript scripting entirely (see issue #62), so
+        # surface that cause instead of the raw osascript error.
+        if "-2740" in msg or "-2741" in msg:
+            raise AdobeScriptError(
+                f"{app_name} does not recognize the DoScriptFile scripting "
+                f"command. This Premiere version likely lacks ExtendScript / "
+                f"AppleScript scripting (see issue #62); use a version that "
+                f"supports it. Original error: {msg}"
+            ) from e
+        raise
 
 
 def js_string(value: str) -> str:
