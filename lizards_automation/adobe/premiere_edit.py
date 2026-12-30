@@ -19,11 +19,11 @@ implemented here (see ``docs/design/premiere-edit-import.md``).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from animprod_core.dcc.apps import resolve_app_name
 
-from ..project_profile import ProjectProfile
+from ..project_profile import DEFAULT_PROFILE, ProjectProfile
 from . import extendscript as es
 
 _IMPORT_JS = r"""
@@ -404,6 +404,122 @@ def place_shots_in_sequence(
         result_file,
     )
     path = es.write_script("prplace.jsx", script)
+    app_name = resolve_app_name(profile.premiere_app_name, "premiere")
+    es.run_premiere(path, app_name)
+    if result_file.exists():
+        return result_file.read_text(encoding="utf-8")
+    return "(no result file written — check Premiere Pro)"
+
+
+# Host smoke test (#11 verification). Confirms the ExtendScript Premiere host
+# actually runs a script (the result-file handshake), reports the version, and
+# -- when a project is supplied -- probes the fragile sequence-duplication call
+# (``clone()`` then the QE-DOM fallback). It never saves the project: with a
+# project it leaves an unsaved duplicate sequence to be discarded on close.
+_PROBE_JS = r"""
+var PRPROJ = __PRPROJ__;      // "" when not probing a project
+var DO_PROJECT = __DOPROJ__;  // "1" or "0"
+var RESULT_FILE = __RESULT__;
+
+var report = [];
+function normalize(p) { return String(p).replace(/\\/g, "/"); }
+
+try { report.push("VERSION:" + app.version); }
+catch (e) { report.push("VERSIONERR:" + e.toString()); }
+report.push("HANDSHAKE:ok");
+
+if (DO_PROJECT === "1") {
+    try {
+        var want = normalize(PRPROJ);
+        var cur = (app.project && app.project.path) ? normalize(app.project.path) : "";
+        if (cur !== want) { app.openDocument(PRPROJ); report.push("OPENED:" + PRPROJ); }
+        else { report.push("ALREADY_OPEN:" + PRPROJ); }
+    } catch (e2) { report.push("OPENERR:" + e2.toString()); }
+
+    if (app.project && app.project.sequences &&
+        app.project.sequences.numSequences > 0) {
+        var ref = app.project.sequences[0];
+        report.push("SEQCOUNT:" + app.project.sequences.numSequences);
+        report.push("REF:" + ref.name);
+        var method = "none";
+        try {
+            if (typeof ref.clone === "function") { ref.clone(); method = "clone"; }
+        } catch (e3) { report.push("CLONEWARN:" + e3.toString()); }
+        if (method === "none") {
+            try {
+                app.enableQE();
+                var qeSeq = qe.project.getActiveSequence();
+                if (qeSeq && typeof qeSeq.duplicate === "function") {
+                    qeSeq.duplicate();
+                    method = "qe";
+                }
+            } catch (e4) { report.push("QEWARN:" + e4.toString()); }
+        }
+        report.push("DUPMETHOD:" + method);
+    } else {
+        report.push("NOSEQ");
+    }
+}
+
+var rf = new File(RESULT_FILE);
+rf.encoding = "UTF-8";
+rf.open("w");
+rf.write(report.join("\n"));
+rf.close();
+"""
+
+
+def build_probe_script(result_file: Path, prproj: Optional[Path] = None) -> str:
+    """Build the ExtendScript host-probe used by the Premiere smoke test.
+
+    Parameters
+    ----------
+    result_file : Path
+        File the script writes its report to (the handshake the harness reads).
+    prproj : Path or None, optional
+        When given, the script also opens this project and probes the
+        sequence-duplication call; when ``None`` it only reports the version
+        and handshake.
+
+    Returns
+    -------
+    str
+        The ready-to-run ``.jsx`` source.
+    """
+    do_project = "1" if prproj is not None else "0"
+    return (
+        _PROBE_JS.replace("__PRPROJ__", es.js_string(str(prproj) if prproj else ""))
+        .replace("__DOPROJ__", es.js_string(do_project))
+        .replace("__RESULT__", es.js_string(str(result_file)))
+    )
+
+
+def probe_premiere_host(
+    profile: ProjectProfile = DEFAULT_PROFILE, prproj: Optional[Path] = None
+) -> str:
+    """Run the host-probe script in Premiere; return the report it wrote.
+
+    Uses the same :func:`animprod_core.dcc.extendscript.run_premiere` bridge as
+    the real edit-export path, so a successful handshake means ``DoScriptFile``
+    works on the installed Premiere. Nothing is saved.
+
+    Parameters
+    ----------
+    profile : ProjectProfile, optional
+        Supplies the Premiere app name to resolve.
+    prproj : Path or None, optional
+        A rough-cut project to also probe sequence duplication against.
+
+    Returns
+    -------
+    str
+        The contents of the result file Premiere wrote, or a fallback message.
+    """
+    result_file = es.SCRIPT_DIR / "prprobe.result.txt"
+    if result_file.exists():
+        result_file.unlink()
+    script = build_probe_script(result_file, prproj)
+    path = es.write_script("prprobe.jsx", script)
     app_name = resolve_app_name(profile.premiere_app_name, "premiere")
     es.run_premiere(path, app_name)
     if result_file.exists():

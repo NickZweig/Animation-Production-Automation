@@ -194,6 +194,39 @@ def test_run_edit_place_dry_run_plans_without_scripting(
     assert any("DRY RUN" in line for line in logs)
 
 
+# ---- host probe (smoke test, #11 verification) ----------------------------
+def test_build_probe_script_without_project() -> None:
+    """Without a project the probe reports version + handshake only."""
+    script = premiere_edit.build_probe_script(Path("/tmp/r.txt"))
+    assert "app.version" in script
+    assert "HANDSHAKE:ok" in script
+    assert 'var DO_PROJECT = "0";' in script  # project branch disabled
+
+
+def test_build_probe_script_with_project_probes_duplication() -> None:
+    """With a project the probe opens it and probes sequence duplication."""
+    script = premiere_edit.build_probe_script(
+        Path("/tmp/r.txt"), Path("/p/LIZARDS_rough cut_v002.prproj")
+    )
+    assert 'var DO_PROJECT = "1";' in script
+    assert "rough cut_v002.prproj" in script
+    assert "clone" in script       # primary duplication probe
+    assert "enableQE" in script    # QE-DOM fallback
+    assert "DUPMETHOD" in script
+
+
+def test_probe_premiere_host_reads_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The host probe runs the bridge and returns the written report."""
+    def _fake_run(path: Path, app_name: str, timeout: int = 600) -> str:
+        result_file = premiere_edit.es.SCRIPT_DIR / "prprobe.result.txt"
+        result_file.write_text("VERSION:25.0\nHANDSHAKE:ok", encoding="utf-8")
+        return "ok"
+
+    monkeypatch.setattr(premiere_edit.es, "run_premiere", _fake_run)
+    out = premiere_edit.probe_premiere_host(LIZ)
+    assert "HANDSHAKE:ok" in out and "VERSION:25.0" in out
+
+
 def test_run_edit_place_empty_is_noop(tmp_path: Path) -> None:
     """No placements succeeds as a no-op with a warning and no rough-cut lookup."""
     edit = _edit_folder(tmp_path, with_rough_cut=False)  # would error if looked up
