@@ -8,7 +8,7 @@ from typing import List, Optional
 from PySide6.QtCore import QThread, Signal
 
 from ..app_config import AppConfig
-from ..edit_pipeline import run_edit_export
+from ..edit_pipeline import run_edit_to_premiere
 from ..models import Shot
 from ..notion import NotionClient, NotionError
 from ..pipeline import run_pipeline
@@ -101,22 +101,33 @@ class PipelineWorker(QThread):
 
 
 class EditExportWorker(QThread):
-    """Render the edit MP4 for each ready-for-edit shot off the UI thread.
+    """Run the full edit-export flow for a batch of shots off the UI thread.
 
-    Runs the edit-export process (issue #11, render step) over a list of shots,
-    honouring the Dry Run setting, and emits the collected results.
+    Runs issue #11's edit-export process over a list of shots -- render each
+    shot's MP4, import the rendered MP4s into the rough-cut Premiere project,
+    then place them onto a duplicated sequence -- honouring the Dry Run setting,
+    and emits the combined :class:`~lizards_automation.edit_pipeline.EditRunSummary`.
     """
 
     message = Signal(str)
-    finished_ok = Signal(object)   # List[EditExportResult]
+    finished_ok = Signal(object)   # EditRunSummary
 
-    def __init__(self, shots: List[Shot], config: AppConfig, parent=None):
-        """Store the shots and settings to export when ``run`` is called.
+    def __init__(
+        self,
+        shots: List[Shot],
+        edit_folder: Optional[Path],
+        config: AppConfig,
+        parent=None,
+    ):
+        """Store the shots, edit folder and settings to use when ``run`` is called.
 
         Parameters
         ----------
         shots : list of Shot
             The shots to render for the edit.
+        edit_folder : Path or None
+            The project's edit folder holding the rough-cut project; ``None``
+            skips the Premiere import/placement steps.
         config : AppConfig
             Supplies the Dry Run flag.
         parent : QObject, optional
@@ -124,21 +135,16 @@ class EditExportWorker(QThread):
         """
         super().__init__(parent)
         self.shots = shots
+        self.edit_folder = edit_folder
         self.config = config
 
     def run(self):
-        """Render each shot's edit MP4 and emit the collected results."""
-        results = []
-        total = len(self.shots)
-        for i, shot in enumerate(self.shots, 1):
-            if total > 1:
-                self.message.emit(f"########## [{i}/{total}] {shot.display_name} ##########")
-            results.append(
-                run_edit_export(
-                    shot,
-                    dry_run=self.config.dry_run,
-                    profile=DEFAULT_PROFILE,
-                    log=self.message.emit,
-                )
-            )
-        self.finished_ok.emit(results)
+        """Render, import and place each shot, then emit the combined summary."""
+        summary = run_edit_to_premiere(
+            self.shots,
+            self.edit_folder,
+            dry_run=self.config.dry_run,
+            profile=DEFAULT_PROFILE,
+            log=self.message.emit,
+        )
+        self.finished_ok.emit(summary)

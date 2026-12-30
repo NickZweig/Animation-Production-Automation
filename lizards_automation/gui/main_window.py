@@ -161,9 +161,9 @@ class MainWindow(QMainWindow):
         self.run_action.setEnabled(False)
         self.edit_action = add(
             "Render for Edit", self.on_render_for_edit,
-            "Render the edit MP4 for checked shots flagged READY FOR EDIT in "
-            "Notion (After Effects main comp -> Exports/). Premiere import is "
-            "not part of this step yet.")
+            "Export checked shots flagged READY FOR EDIT in Notion: render the "
+            "AE main comp to Exports/, import into the rough-cut Premiere "
+            "project, and place on a new sequence at the shot-code markers.")
         self.edit_action.setEnabled(False)
         tb.addSeparator()
         add("Open Notion", self.on_open_notion,
@@ -717,12 +717,14 @@ class MainWindow(QMainWindow):
             self._apply_sort()
 
     def on_render_for_edit(self):
-        """Render the edit MP4 for the checked shots (or the highlighted row).
+        """Run the edit-export flow for the checked shots (or the highlighted row).
 
+        The full issue-#11 flow: render each shot's main comp to an MP4, import
+        the rendered MP4s into the rough-cut Premiere project's footage bin, and
+        place them onto a duplicated sequence at their shot-code markers.
         Honours Dry Run (plan-only). Shots not flagged ``READY FOR EDIT`` in
-        Notion are skipped with a warning by the export process. Only the
-        After Effects render is performed; Premiere import is not part of this
-        step yet (issue #11).
+        Notion are skipped with a warning. When no Edit folder is configured the
+        render still runs but the Premiere steps are skipped.
         """
         targets = self._checked_shots()
         if not targets:
@@ -735,6 +737,11 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, APP_NAME, "An edit render is already in progress.")
             return
 
+        proj = self._active()
+        edit_folder = (
+            Path(proj.edit_folder_path) if proj and proj.edit_folder_path else None
+        )
+
         not_ready = [s for s in targets if not s.ready_for_edit]
         if not_ready:
             preview = ", ".join(s.display_name for s in not_ready[:6])
@@ -742,16 +749,29 @@ class MainWindow(QMainWindow):
                 f"Note: {len(not_ready)} shot(s) not flagged "
                 f"{DEFAULT_PROFILE.notion.edit_ready_status_prop} will be skipped: {preview}"
             )
+        if edit_folder is None:
+            self.log(
+                "Note: no Edit folder configured — the Premiere import and "
+                "placement steps will be skipped. Set it in Manage Projects."
+            )
 
         if not self.config.dry_run:
             preview = ", ".join(s.display_name for s in targets[:6])
             if len(targets) > 6:
                 preview += f", … (+{len(targets) - 6} more)"
+            premiere_note = (
+                "\n\nThis will drive After Effects (writing MP4s to Exports/)"
+                + (
+                    " and Premiere (importing the clips and placing them on a new "
+                    "sequence)."
+                    if edit_folder is not None
+                    else "; no Edit folder is set, so Premiere steps are skipped."
+                )
+            )
             confirm = QMessageBox.question(
                 self,
                 "Render for Edit (LIVE)",
-                f"Render the edit MP4 for {len(targets)} shot(s)?\n\n{preview}\n\n"
-                "This will drive After Effects and write MP4 files to Exports/.",
+                f"Export {len(targets)} shot(s) to the edit?\n\n{preview}{premiere_note}",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -761,21 +781,21 @@ class MainWindow(QMainWindow):
         self.run_action.setEnabled(False)
         self.edit_action.setEnabled(False)
         self.scan_action.setEnabled(False)
-        self.log(f"Rendering edit MP4 for {len(targets)} shot(s)…")
-        self._edit_worker = EditExportWorker(targets, self.config, self)
+        self.log(f"Exporting {len(targets)} shot(s) to the edit…")
+        self._edit_worker = EditExportWorker(targets, edit_folder, self.config, self)
         self._edit_worker.message.connect(self.log)
         self._edit_worker.finished_ok.connect(self._on_edit_export_done)
         self._edit_worker.start()
 
-    def _on_edit_export_done(self, results):
-        """Slot: log the per-shot edit-render outcomes and re-enable the controls."""
+    def _on_edit_export_done(self, summary):
+        """Slot: log the render/import/placement outcomes and re-enable controls."""
         self.run_action.setEnabled(True)
         self.edit_action.setEnabled(True)
         self.scan_action.setEnabled(True)
-        if not isinstance(results, list):
-            results = [results]
+        dry = " (dry run)" if self.config.dry_run else ""
+        exports = summary.exports
         ok = 0
-        for r in results:
+        for r in exports:
             if r.error:
                 self.log(f"RESULT {r.shot}: FAILED — {r.error}")
             elif r.skipped:
@@ -785,10 +805,27 @@ class MainWindow(QMainWindow):
                 mp4 = r.mp4.name if r.mp4 else "(none)"
                 self.log(
                     f"RESULT {r.shot}: OK — {mp4}"
-                    + ("" if not self.config.dry_run else " (dry run, not rendered)")
+                    + (" (dry run, not rendered)" if self.config.dry_run else "")
                 )
             for w in r.warnings:
                 self.log(f"    · {w}")
-        if len(results) > 1:
-            self.log(f"Edit render complete: {ok}/{len(results)} ok, "
-                     f"{sum(1 for r in results if r.error)} failed.")
+        if len(exports) > 1:
+            self.log(f"Edit render complete: {ok}/{len(exports)} ok, "
+                     f"{sum(1 for r in exports if r.error)} failed.")
+
+        for imp in summary.imports:
+            if imp.error:
+                self.log(f"IMPORT {imp.mp4}: FAILED — {imp.error}")
+            else:
+                self.log(f"IMPORT {imp.mp4}: OK{dry}")
+            for w in imp.warnings:
+                self.log(f"    · {w}")
+
+        place = summary.placement
+        if place is not None:
+            if place.error:
+                self.log(f"PLACE: FAILED — {place.error}")
+            else:
+                self.log(f"PLACE: OK — {place.count} clip(s){dry}")
+            for w in place.warnings:
+                self.log(f"    · {w}")
