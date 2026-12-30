@@ -239,9 +239,9 @@ class MainWindow(QMainWindow):
         check_bar.addWidget(self.checked_label)
         shots_layout.addLayout(check_bar)
 
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["Shot", "Assets", "Frames", "State", "BG", "Animated"]
+            ["Shot", "Assets", "Frames", "State", "Comp Status", "BG", "Animated"]
         )
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -259,7 +259,7 @@ class MainWindow(QMainWindow):
         hdr.setSectionsClickable(True)
         hdr.setSortIndicatorShown(True)
         hdr.sectionClicked.connect(self._on_header_clicked)
-        for col, width in enumerate((190, 60, 70, 130, 110, 80)):
+        for col, width in enumerate((190, 60, 70, 130, 120, 110, 80)):
             self.table.setColumnWidth(col, width)
 
         shots_layout.addWidget(self.table)
@@ -483,9 +483,11 @@ class MainWindow(QMainWindow):
                 _STATE_SORT_RANK[s.state],
                 s.display_name.lower(),
             )
-        if col == 4:   # BG
+        if col == 4:   # Comp Status — by compositing status, then shot number
+            return lambda s: (_COMP_SORT_RANK[s.comp_status], s.display_name.lower())
+        if col == 5:   # BG
             return lambda s: ", ".join(s.notion.bgs).lower()
-        if col == 5:   # Animated
+        if col == 6:   # Animated
             return lambda s: (0 if s.notion.bg_animated else 1)
         return lambda s: s.display_name.lower()   # Shot (col 0) / default
 
@@ -554,6 +556,7 @@ class MainWindow(QMainWindow):
                 str(len(shot.assets)),
                 str(frames),
                 shot.state.value,
+                shot.comp_status.value,
                 ", ".join(shot.notion.bgs),
                 "yes" if shot.notion.bg_animated else "",
             ]
