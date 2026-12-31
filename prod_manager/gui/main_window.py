@@ -452,6 +452,8 @@ class MainWindow(QMainWindow):
         """Yield each ``(tree item, Action)`` pair in the actions tree."""
         for index in range(self.action_tree.topLevelItemCount()):
             item = self.action_tree.topLevelItem(index)
+            if item is None:
+                continue
             yield item, item.data(0, Qt.ItemDataRole.UserRole)
 
     def _set_all(self, checked: bool) -> None:
