@@ -9,7 +9,30 @@ To support another project later, add another ``ProjectProfile`` instance.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List
+from typing import Dict, List, Optional
+
+
+@dataclass
+class EditCodec:
+    """One edit-export codec: its GUI label, AE output module and filename.
+
+    Attributes
+    ----------
+    label : str
+        Human-readable name shown in the GUI codec dropdown.
+    output_module : str
+        After Effects output-module template applied when rendering. Empty
+        leaves the comp's existing output module untouched. The name must match
+        a template present in the target After Effects install.
+    filename_template : str
+        Rendered filename, versioned. ``{code}`` = base shot code,
+        ``{version}`` = next free version. Its suffix sets the container
+        (``.mp4`` for H.264, ``.mov`` for ProRes).
+    """
+
+    label: str
+    output_module: str
+    filename_template: str
 
 
 @dataclass
@@ -104,14 +127,29 @@ class ProjectProfile:
     # the AE project. The render picks the comp in this folder whose name
     # contains the shot code, else the first comp in the folder.
     ae_main_comp_folder: str = "01_Animation"
-    # Output-module template applied when rendering the edit MP4. Empty leaves
-    # the comp's existing output module untouched. The name must match a
-    # template present in the target After Effects install.
-    ae_edit_output_module: str = "H.264 - Match Render Settings - 15 Mbps"
-    # Rendered MP4 lands in the shot's Exports folder (``exports_subfolder``),
-    # versioned. {code} = base shot code, {version} = next free version.
-    edit_mp4_template: str = "SH_{code}_V{version:02d}.mp4"
-    # Version pattern for existing edit MP4s, used to pick the next version.
+    # Available edit-export codecs, keyed by a stable id used in config/GUI.
+    # Each maps to an AE output module plus a versioned filename whose suffix
+    # sets the container. H.264 (.mp4) suits in-progress exports; ProRes 422
+    # (.mov) suits finals. Insertion order is the GUI dropdown order. The
+    # rendered file lands in the shot's Exports folder (``exports_subfolder``);
+    # {code} = base shot code, {version} = next free version.
+    edit_codecs: Dict[str, EditCodec] = field(
+        default_factory=lambda: {
+            "h264": EditCodec(
+                label="MP4 (H.264)",
+                output_module="H.264 - Match Render Settings - 15 Mbps",
+                filename_template="SH_{code}_V{version:02d}.mp4",
+            ),
+            "prores422": EditCodec(
+                label="ProRes 422",
+                output_module="Apple ProRes 422",
+                filename_template="SH_{code}_V{version:02d}.mov",
+            ),
+        }
+    )
+    # Codec id used when none is chosen (in-progress H.264 is the common case).
+    default_edit_codec: str = "h264"
+    # Version pattern for existing edit renders, used to pick the next version.
     edit_mp4_version_regex: str = r"[vV](?P<n>\d{1,4})"
     # Name of the top-level bin in the Premiere rough-cut project that rendered
     # edit MP4s are imported into (created if missing). The import is
@@ -149,6 +187,26 @@ class ProjectProfile:
 
     # --- Notion field mapping ---------------------------------------------
     notion: NotionFieldMap = field(default_factory=NotionFieldMap)
+
+    def edit_codec(self, codec_id: Optional[str] = None) -> EditCodec:
+        """Return the :class:`EditCodec` for *codec_id*, or the default.
+
+        Parameters
+        ----------
+        codec_id : str or None, optional
+            A key of :attr:`edit_codecs`. ``None`` or an unknown id falls back
+            to :attr:`default_edit_codec`, then to the first codec defined.
+
+        Returns
+        -------
+        EditCodec
+            The resolved codec spec.
+        """
+        if codec_id is not None and codec_id in self.edit_codecs:
+            return self.edit_codecs[codec_id]
+        if self.default_edit_codec in self.edit_codecs:
+            return self.edit_codecs[self.default_edit_codec]
+        return next(iter(self.edit_codecs.values()))
 
 
 # The single active profile for now.

@@ -118,6 +118,8 @@ class EditExportWorker(QThread):
         edit_folder: Optional[Path],
         config: AppConfig,
         parent=None,
+        *,
+        codec: Optional[str] = None,
     ):
         """Store the shots, edit folder and settings to use when ``run`` is called.
 
@@ -132,11 +134,14 @@ class EditExportWorker(QThread):
             Supplies the Dry Run flag.
         parent : QObject, optional
             Owning Qt object.
+        codec : str or None, optional
+            Codec id selecting the export codec; ``None`` uses the default.
         """
         super().__init__(parent)
         self.shots = shots
         self.edit_folder = edit_folder
         self.config = config
+        self.codec = codec
 
     def run(self):
         """Render, import and place each shot, then emit the combined summary."""
@@ -146,5 +151,6 @@ class EditExportWorker(QThread):
             dry_run=self.config.dry_run,
             profile=DEFAULT_PROFILE,
             log=self.message.emit,
+            codec=self.codec,
         )
         self.finished_ok.emit(summary)

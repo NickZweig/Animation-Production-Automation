@@ -71,6 +71,9 @@ class AppConfig:
     active_project: str = ""   # name of the active project
     # When True the pipeline only logs what it would do (no Adobe scripting).
     dry_run: bool = True
+    # Selected edit-export codec id (key of ProjectProfile.edit_codecs).
+    # Empty means "follow the profile default"; the GUI remembers the choice.
+    edit_codec: str = ""
 
     # ----- active project --------------------------------------------------
     def active(self) -> Optional[Project]:
@@ -121,7 +124,8 @@ class AppConfig:
                 ae_template_path=data.get("ae_template_path") or "",
             )
             return cls(projects=[proj], active_project="Lizards",
-                       dry_run=data.get("dry_run", True))
+                       dry_run=data.get("dry_run", True),
+                       edit_codec=data.get("edit_codec", ""))
 
         fields = Project.__dataclass_fields__
         projects = [
@@ -132,6 +136,7 @@ class AppConfig:
             projects=projects,
             active_project=data.get("active_project", ""),
             dry_run=data.get("dry_run", True),
+            edit_codec=data.get("edit_codec", ""),
         )
 
     def save(self) -> None:

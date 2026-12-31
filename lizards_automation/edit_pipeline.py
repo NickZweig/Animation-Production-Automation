@@ -107,26 +107,38 @@ def resolve_main_aep(shot: Shot, profile: ProjectProfile = DEFAULT_PROFILE) -> O
     return highest_version(aeps, profile.edit_mp4_version_regex)
 
 
-def next_export_path(shot: Shot, profile: ProjectProfile = DEFAULT_PROFILE) -> Path:
-    """Return the next free versioned MP4 path in the shot's Exports folder.
+def next_export_path(
+    shot: Shot,
+    profile: ProjectProfile = DEFAULT_PROFILE,
+    codec: Optional[str] = None,
+) -> Path:
+    """Return the next free versioned render path in the shot's Exports folder.
+
+    The codec sets both the filename template and the container suffix, and the
+    next-version scan only considers existing files of that same suffix, so the
+    H.264 (``.mp4``) and ProRes (``.mov``) version sequences stay independent.
 
     Parameters
     ----------
     shot : Shot
         The shot being exported.
     profile : ProjectProfile, optional
-        Supplies the Exports subfolder, filename template and version pattern.
+        Supplies the Exports subfolder, codec registry and version pattern.
+    codec : str or None, optional
+        Codec id (key of ``profile.edit_codecs``); ``None`` uses the default.
 
     Returns
     -------
     Path
-        ``<shot>/Exports/SH_<code>_V##.mp4`` with the next free version.
+        ``<shot>/Exports/SH_<code>_V##.<ext>`` with the next free version.
     """
+    spec = profile.edit_codec(codec)
+    ext = Path(spec.filename_template).suffix.lower()
     exports_dir = shot.folder / profile.exports_subfolder
     existing = list(exports_dir.iterdir()) if exports_dir.is_dir() else []
-    mp4s = [p for p in existing if p.suffix.lower() == ".mp4"]
-    version = next_version(mp4s, profile.edit_mp4_version_regex, start=1)
-    name = profile.edit_mp4_template.format(code=shot.base_code, version=version)
+    renders = [p for p in existing if p.suffix.lower() == ext]
+    version = next_version(renders, profile.edit_mp4_version_regex, start=1)
+    name = spec.filename_template.format(code=shot.base_code, version=version)
     return exports_dir / name
 
 
@@ -137,8 +149,9 @@ def run_edit_export(
     log: LogFn = print,
     *,
     require_ready: bool = True,
+    codec: Optional[str] = None,
 ) -> EditExportResult:
-    """Render one ready-for-edit shot's main comp to a versioned MP4.
+    """Render one ready-for-edit shot's main comp to a versioned file.
 
     Dry-run by default: with ``dry_run=True`` it only logs the plan and runs no
     After Effects scripting. Only the render step is performed; importing into
@@ -157,11 +170,14 @@ def run_edit_export(
     require_ready : bool, optional
         When true (default), a shot not flagged *ready for edit* in Notion is
         skipped with a warning rather than rendered.
+    codec : str or None, optional
+        Codec id (key of ``profile.edit_codecs``) selecting the output module
+        and container; ``None`` uses the profile default.
 
     Returns
     -------
     EditExportResult
-        The rendered MP4 (or planned path) plus any warnings or error.
+        The rendered file (or planned path) plus any warnings or error.
     """
     result = EditExportResult(shot=shot.display_name)
     tag = "[DRY RUN] " if dry_run else ""
@@ -186,7 +202,7 @@ def run_edit_export(
         return result
     result.aep = aep
 
-    out_mp4 = next_export_path(shot, profile)
+    out_mp4 = next_export_path(shot, profile, codec)
     result.mp4 = out_mp4
     log(f"  {tag}{edit_export.describe(aep, profile.ae_main_comp_folder, out_mp4)}")
 
@@ -194,7 +210,8 @@ def run_edit_export(
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
         try:
             out = edit_export.render_comp_to_mp4(
-                aep, profile.ae_main_comp_folder, shot.base_code, out_mp4, profile
+                aep, profile.ae_main_comp_folder, shot.base_code, out_mp4, profile,
+                profile.edit_codec(codec).output_module,
             )
             log("    After Effects:\n    " + out.replace("\n", "\n    "))
         except Exception as e:  # surfaced, not swallowed
@@ -363,6 +380,7 @@ def run_edit_to_premiere(
     log: LogFn = print,
     *,
     require_ready: bool = True,
+    codec: Optional[str] = None,
 ) -> EditRunSummary:
     """Render, import and place a batch of shots for the edit (issue #11).
 
@@ -395,6 +413,9 @@ def run_edit_to_premiere(
     require_ready : bool, optional
         Passed through to :func:`run_edit_export`; when true a shot not flagged
         *ready for edit* is skipped rather than rendered.
+    codec : str or None, optional
+        Codec id (key of ``profile.edit_codecs``) applied to every shot in the
+        batch; ``None`` uses the profile default.
 
     Returns
     -------
@@ -414,6 +435,7 @@ def run_edit_to_premiere(
                 profile=profile,
                 log=log,
                 require_ready=require_ready,
+                codec=codec,
             )
         )
 
