@@ -140,6 +140,7 @@ def render_comp_to_mp4(
     shot_code: str,
     out_mp4: Path,
     profile: ProjectProfile,
+    output_module: str,
 ) -> str:
     """Build and run the render script in After Effects; return its result.
 
@@ -152,10 +153,12 @@ def render_comp_to_mp4(
     shot_code : str
         Shot code, used to disambiguate when the folder has several comps.
     out_mp4 : Path
-        Destination MP4 the render writes.
+        Destination file the render writes (``.mp4`` or ``.mov`` per codec).
     profile : ProjectProfile
-        The active project profile (supplies the output-module template and
-        the After Effects app name).
+        The active project profile (supplies the After Effects app name).
+    output_module : str
+        Output-module template to apply for the chosen codec; ``""`` leaves the
+        comp's existing output module untouched.
 
     Returns
     -------
@@ -167,7 +170,7 @@ def render_comp_to_mp4(
         result_file.unlink()
     script = build_render_script(
         aep, comp_folder, shot_code, out_mp4,
-        profile.ae_edit_output_module, result_file,
+        output_module, result_file,
     )
     path = es.write_script(f"render_{out_mp4.stem}.jsx", script)
     app_name = resolve_app_name(profile.aftereffects_app_name, "after effects")

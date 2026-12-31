@@ -165,6 +165,16 @@ class MainWindow(QMainWindow):
             "AE main comp to Exports/, import into the rough-cut Premiere "
             "project, and place on a new sequence at the shot-code markers.")
         self.edit_action.setEnabled(False)
+        tb.addWidget(QLabel(" Codec: "))
+        self.codec_combo = QComboBox()
+        self.codec_combo.setToolTip(
+            "Export codec for Render for Edit: MP4 (H.264) for in-progress "
+            "exports, ProRes 422 for finals.")
+        for codec_id, spec in DEFAULT_PROFILE.edit_codecs.items():
+            self.codec_combo.addItem(spec.label, codec_id)
+        self._select_configured_codec()
+        self.codec_combo.currentIndexChanged.connect(self._on_codec_changed)
+        tb.addWidget(self.codec_combo)
         tb.addSeparator()
         add("Open Notion", self.on_open_notion,
             "Open this project's Notion tracker in your browser.")
@@ -395,6 +405,22 @@ class MainWindow(QMainWindow):
         self.log("DRY RUN is ON — pipeline only logs actions."
                  if checked else
                  "LIVE mode — runs will drive Photoshop/After Effects and write files.")
+
+    def _select_configured_codec(self):
+        """Select the saved edit codec in the dropdown, else the profile default."""
+        want = self.config.edit_codec or DEFAULT_PROFILE.default_edit_codec
+        idx = self.codec_combo.findData(want)
+        self.codec_combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+    def _on_codec_changed(self, _index: int):
+        """Persist the chosen edit-export codec."""
+        self.config.edit_codec = self.codec_combo.currentData() or ""
+        self.config.save()
+
+    def _selected_codec(self) -> Optional[str]:
+        """Return the currently selected edit codec id (or ``None``)."""
+        data = self.codec_combo.currentData()
+        return str(data) if data else None
 
     # ---- actions ----------------------------------------------------------
     def on_open_notion(self):
@@ -784,8 +810,13 @@ class MainWindow(QMainWindow):
         self.run_action.setEnabled(False)
         self.edit_action.setEnabled(False)
         self.scan_action.setEnabled(False)
-        self.log(f"Exporting {len(targets)} shot(s) to the edit…")
-        self._edit_worker = EditExportWorker(targets, edit_folder, self.config, self)
+        self.log(
+            f"Exporting {len(targets)} shot(s) to the edit "
+            f"as {self.codec_combo.currentText()}…"
+        )
+        self._edit_worker = EditExportWorker(
+            targets, edit_folder, self.config, self, codec=self._selected_codec()
+        )
         self._edit_worker.message.connect(self.log)
         self._edit_worker.finished_ok.connect(self._on_edit_export_done)
         self._edit_worker.start()

@@ -93,6 +93,38 @@ def test_next_export_path_increments_past_existing(tmp_path: Path) -> None:
     assert out.name == "SH_A00006_V04.mp4"
 
 
+# ---- codec selection (#72) ------------------------------------------------
+def test_edit_codec_resolves_default_known_and_unknown() -> None:
+    """edit_codec() returns the chosen spec, falling back to the default."""
+    assert LIZ.edit_codec("prores422").filename_template.endswith(".mov")
+    assert LIZ.edit_codec("h264").filename_template.endswith(".mp4")
+    # None and an unknown id both fall back to the profile default (h264).
+    assert LIZ.edit_codec(None).output_module == LIZ.edit_codec("h264").output_module
+    assert LIZ.edit_codec("nope").output_module == LIZ.edit_codec("h264").output_module
+
+
+def test_next_export_path_prores_uses_mov(tmp_path: Path) -> None:
+    """A ProRes export is named with a .mov suffix."""
+    shot = _shot(tmp_path)
+    out = edit_pipeline.next_export_path(shot, LIZ, codec="prores422")
+    assert out.name == "SH_A00006_V01.mov"
+
+
+def test_next_export_path_versions_independent_per_codec(tmp_path: Path) -> None:
+    """H.264 and ProRes keep separate version sequences (each scans its suffix)."""
+    shot = _shot(tmp_path)
+    exports = shot.folder / LIZ.exports_subfolder
+    exports.mkdir()
+    (exports / "SH_A00006_V01.mp4").write_text("x")
+    (exports / "SH_A00006_V02.mp4").write_text("x")
+    # ProRes ignores the .mp4 files and starts its own sequence at V01.
+    prores = edit_pipeline.next_export_path(shot, LIZ, codec="prores422")
+    assert prores.name == "SH_A00006_V01.mov"
+    # H.264 continues past its own files.
+    h264 = edit_pipeline.next_export_path(shot, LIZ, codec="h264")
+    assert h264.name == "SH_A00006_V03.mp4"
+
+
 # ---- build_render_script --------------------------------------------------
 def test_build_render_script_embeds_values(tmp_path: Path) -> None:
     """The generated .jsx carries the comp folder, code, output and template."""
@@ -163,8 +195,11 @@ def test_run_edit_export_live_calls_render(
 
     calls: list = []
 
-    def _fake_render(aep: Path, folder: str, code: str, out: Path, profile: object) -> str:
-        calls.append((aep, folder, code, out))
+    def _fake_render(
+        aep: Path, folder: str, code: str, out: Path,
+        profile: object, output_module: str,
+    ) -> str:
+        calls.append((aep, folder, code, out, output_module))
         out.write_bytes(b"\x00")  # simulate the rendered file appearing
         return "COMP:main\nRENDERED:" + str(out)
 
@@ -172,8 +207,39 @@ def test_run_edit_export_live_calls_render(
     res = edit_pipeline.run_edit_export(shot, dry_run=False, log=lambda _m: None)
     assert res.success and res.error is None
     assert len(calls) == 1 and calls[0][1] == LIZ.ae_main_comp_folder
+    # The default codec's output module reaches the render bridge.
+    assert calls[0][4] == LIZ.edit_codec(None).output_module
     assert res.mp4 is not None and res.mp4.exists()
     assert not res.warnings  # file present => no "missing MP4" warning
+
+
+def test_run_edit_export_passes_codec_output_module_and_container(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A non-default codec's output module and .mov container reach the bridge."""
+    shot = _shot(tmp_path)
+    comp = shot.folder / LIZ.composite_subfolder
+    comp.mkdir()
+    (comp / "SH_A00006.aep").write_text("x")
+
+    seen: dict = {}
+
+    def _fake_render(
+        aep: Path, folder: str, code: str, out: Path,
+        profile: object, output_module: str,
+    ) -> str:
+        seen["out"] = out
+        seen["om"] = output_module
+        out.write_bytes(b"\x00")
+        return "RENDERED"
+
+    monkeypatch.setattr(edit_export, "render_comp_to_mp4", _fake_render)
+    res = edit_pipeline.run_edit_export(
+        shot, dry_run=False, log=lambda _m: None, codec="prores422"
+    )
+    assert res.success
+    assert seen["out"].suffix == ".mov"
+    assert seen["om"] == LIZ.edit_codec("prores422").output_module
 
 
 # ---- Notion ready-for-edit aggregation ------------------------------------
@@ -295,7 +361,10 @@ def test_run_edit_to_premiere_live_chains_all_bridges(
     edit = _edit_folder(tmp_path)
     calls = {"render": 0, "import": 0, "place": 0}
 
-    def _fake_render(aep: Path, folder: str, code: str, out: Path, profile: object) -> str:
+    def _fake_render(
+        aep: Path, folder: str, code: str, out: Path,
+        profile: object, output_module: str,
+    ) -> str:
         calls["render"] += 1
         out.write_bytes(b"\x00")  # the rendered MP4 appears
         return "RENDERED"
