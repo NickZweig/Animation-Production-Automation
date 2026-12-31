@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple, Union
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QAction, QBrush, QColor, QDesktopServices
@@ -84,7 +84,8 @@ class MainWindow(QMainWindow):
         self._visible: List[Shot] = []  # rows currently shown (after status filter)
         self._status_filter: Optional[CompStatus] = None  # None = All
         self._checked: set = set()   # base codes of checked shots (multi-select)
-        self._sort_col: int = 3      # default sort: State column…
+        # A column index (int) or "comp" for the compositing-status sort.
+        self._sort_col: Union[int, str] = 3  # default sort: State column…
         self._sort_desc: bool = False  # …ascending => Ready for Comp on top
         self._scan_worker: Optional[ScanWorker] = None
         self._pipe_worker: Optional[PipelineWorker] = None
@@ -192,7 +193,7 @@ class MainWindow(QMainWindow):
 
     def _build_central(self):
         """Build the central area: the shots table/filter controls and log view."""
-        splitter = QSplitter(Qt.Horizontal)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
 
         # Left: tabs — Shots table + filesystem browser.
         self.tabs = QTabWidget()
@@ -218,7 +219,7 @@ class MainWindow(QMainWindow):
         self.sort_combo = QComboBox()
         self.sort_combo.setToolTip("Order the shots table.")
         # (label, sort key) — an int is a column index; "comp" = comp status.
-        self._sort_items = [
+        self._sort_items: List[Tuple[str, Union[int, str]]] = [
             ("Ready first", 3),
             ("Shot #", 0),
             ("Comp status", "comp"),
@@ -253,10 +254,10 @@ class MainWindow(QMainWindow):
         self.table.setHorizontalHeaderLabels(
             ["Shot", "Assets", "Frames", "State", "Comp Status", "BG", "Animated"]
         )
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_menu)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         self.table.itemChanged.connect(self._on_item_changed)
@@ -264,7 +265,7 @@ class MainWindow(QMainWindow):
 
         # Resizable columns (drag any divider) + click-to-sort headers.
         hdr = self.table.horizontalHeader()
-        hdr.setSectionResizeMode(QHeaderView.Interactive)
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         hdr.setStretchLastSection(False)
         hdr.setSectionsClickable(True)
         hdr.setSortIndicatorShown(True)
@@ -285,10 +286,14 @@ class MainWindow(QMainWindow):
 
         splitter.addWidget(self.tabs)
 
-        # Right: log console.
+        # Right: log console. Create the view first so the Clear button's
+        # callback can reference it (and so its type is established).
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setStyleSheet("font-family: Menlo, monospace; font-size: 12px;")
         header = QHBoxLayout()
         header.addWidget(QLabel("Log"))
         header.addStretch(1)
@@ -296,9 +301,6 @@ class MainWindow(QMainWindow):
         clear_btn.clicked.connect(lambda: self.log_view.clear())
         header.addWidget(clear_btn)
         right_layout.addLayout(header)
-        self.log_view = QPlainTextEdit()
-        self.log_view.setReadOnly(True)
-        self.log_view.setStyleSheet("font-family: Menlo, monospace; font-size: 12px;")
         right_layout.addWidget(self.log_view)
         splitter.addWidget(right)
 
@@ -526,10 +528,15 @@ class MainWindow(QMainWindow):
         self.shots.sort(key=self._sort_key(self._sort_col), reverse=self._sort_desc)
         hdr = self.table.horizontalHeader()
         if isinstance(self._sort_col, int):
-            order = Qt.DescendingOrder if self._sort_desc else Qt.AscendingOrder
+            order = (
+                Qt.SortOrder.DescendingOrder
+                if self._sort_desc
+                else Qt.SortOrder.AscendingOrder
+            )
             hdr.setSortIndicator(self._sort_col, order)
         else:
-            hdr.setSortIndicator(-1, Qt.AscendingOrder)  # comp-status: no column arrow
+            # comp-status: no column arrow
+            hdr.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
         self._refresh_view()
 
     def _on_header_clicked(self, col: int):
@@ -591,9 +598,11 @@ class MainWindow(QMainWindow):
             for col, val in enumerate(values):
                 item = QTableWidgetItem(val)
                 if col == 0:
-                    item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+                    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     item.setCheckState(
-                        Qt.Checked if shot.base_code in self._checked else Qt.Unchecked
+                        Qt.CheckState.Checked
+                        if shot.base_code in self._checked
+                        else Qt.CheckState.Unchecked
                     )
                 if col == 3:
                     item.setForeground(QBrush(QColor(_STATE_COLORS[shot.state])))
@@ -611,7 +620,7 @@ class MainWindow(QMainWindow):
         if not (0 <= row < len(self.shots)):
             return
         code = self._visible[row].base_code
-        if item.checkState() == Qt.Checked:
+        if item.checkState() == Qt.CheckState.Checked:
             self._checked.add(code)
         else:
             self._checked.discard(code)
@@ -690,6 +699,11 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, APP_NAME, "A pipeline run is already in progress.")
             return
         root = self._project_root()
+        if root is None:
+            QMessageBox.information(
+                self, APP_NAME, "Set the project root before running the pipeline."
+            )
+            return
 
         if not self.config.dry_run:
             preview = ", ".join(s.display_name for s in targets[:6])
@@ -700,10 +714,10 @@ class MainWindow(QMainWindow):
                 "Run pipeline (LIVE)",
                 f"Run the LIVE pipeline on {len(targets)} shot(s)?\n\n{preview}\n\n"
                 "This will drive Photoshop and After Effects and write files.",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
-            if confirm != QMessageBox.Yes:
+            if confirm != QMessageBox.StandardButton.Yes:
                 return
 
         self.run_action.setEnabled(False)
@@ -801,10 +815,10 @@ class MainWindow(QMainWindow):
                 self,
                 "Render for Edit (LIVE)",
                 f"Export {len(targets)} shot(s) to the edit?\n\n{preview}{premiere_note}",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
             )
-            if confirm != QMessageBox.Yes:
+            if confirm != QMessageBox.StandardButton.Yes:
                 return
 
         self.run_action.setEnabled(False)

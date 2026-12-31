@@ -61,6 +61,10 @@ files = ["animprod_core", "lizards_automation", "prod_manager"]
 # (import-untyped covers installed-but-unstubbed packages like requests.)
 ignore_missing_imports = true
 disable_error_code = ["import-untyped"]
+# Also type-check the bodies of unannotated functions (e.g. the GUI
+# methods), not just annotated ones, so errors there are not silently
+# skipped (issue #75).
+check_untyped_defs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

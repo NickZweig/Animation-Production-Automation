@@ -34,7 +34,7 @@ class ScanWorker(QThread):
         notion_msg = "Notion: not queried (no token)."
         proj = self.config.active()
         token = proj.resolved_notion_token() if proj else ""
-        if token:
+        if proj and token:
             try:
                 self.message.emit("Querying Notion…")
                 client = NotionClient(token, proj.notion_database_id)
