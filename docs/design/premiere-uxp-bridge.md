@@ -135,6 +135,53 @@ the user for consent. This argues for a localhost socket over watched files.
    socket** bridge (the proven community pattern) instead of watched files?
    (assuming: yes — localhost socket)
 
+## Phase-1 implementation decisions (2026-12-31)
+
+Maintainers have un-tabled this PR to begin phase-1 (Nick, 2026-12-31). The
+answers to the open questions, consolidated:
+
+- **Target:** Premiere Pro **2026 only**. The earlier 2027-compatibility goal
+  is dropped (Q1).
+- **Sequence duplication:** build the edit sequence **fresh**
+  (`createSequenceFromMedia` + re-created markers); do not depend on
+  `createCloneAction` being executable (Q7).
+- **Transport:** localhost socket, not watched files (Q2 / Q8, Rodot).
+
+### Transport role — a finding that refines "localhost socket"
+
+Implementing "localhost socket" surfaced a constraint worth pinning before any
+plugin code is written: **UXP cannot host a listening socket.** Its networking
+surface is outbound only — `WebSocket` (client), `fetch`, `XMLHttpRequest`.
+There is no API for a plugin to `listen()` / accept inbound connections. So the
+server must live on the **Python** side and the **plugin connects out to it as
+a client** (which also matches the community pattern "the panel connects to a
+local server"). That leaves two concrete shapes, both "a localhost socket":
+
+a. **Python-hosted WebSocket server, plugin is a `WebSocket` client.**
+   Bidirectional and responsive, but a WebSocket *server* is not in the Python
+   stdlib — it needs a dependency (e.g. `websockets`), which this project has so
+   far avoided (stdlib + PySide6 only).
+b. **Python-hosted HTTP server (stdlib `http.server`), plugin long-polls.**
+   Plugin does `GET /command` (blocks until one is queued or a timeout),
+   executes it via `premierepro`, then `POST /result`. Zero new dependencies;
+   the request/response contract maps cleanly onto today's command → result
+   handshake. **Recommended.**
+
+**Open decision for maintainers:** (a) add a WebSocket dependency, or (b)
+stdlib HTTP long-poll with no new dependency? Recommendation: **(b)**. The
+Python protocol layer (command/result JSON, the pluggable transport seam in
+`premiere_edit.py`, keeping the AppleScript path as selectable legacy) is
+identical either way and can be built first; only the concrete transport impl
+and the plugin's connect call depend on this choice.
+
+### Live-verification gate (Q5)
+
+The `premierepro` API calls in the plugin (`importFiles`, the overwrite action,
+marker lookup, fresh-sequence creation) can only be verified against Premiere
+2026 running with the plugin loaded via the UXP Developer Tool — i.e. on the
+edit machine, by a maintainer. Until that pass, the plugin's op handlers stay
+flagged as unverified and the PR stays a draft.
+
 ## Explicitly not doing
 
 - Reinstalling Premiere 2025 (not available to this project).
