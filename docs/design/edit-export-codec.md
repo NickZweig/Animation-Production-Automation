@@ -36,9 +36,9 @@ Rendering is hardwired to a single H.264 output module and an `.mp4` container:
    mapping from codec id → (AE output-module name, filename template),
    defaulting to the two codecs, while keeping the existing field values as the
    H.264 entry for backward compatibility:
-   - `h264` → output module `"H.264 - Match Render Settings - 15 Mbps"`,
+   - `h264` → output module `"mp4"` (see Q1),
      template `"SH_{code}_V{version:02d}.mp4"`
-   - `prores422` → output module `"Apple ProRes 422"` (TBC, see Q1),
+   - `prores422` → output module `"HQ"` (see Q1),
      template `"SH_{code}_V{version:02d}.mov"`
    - A `default_edit_codec` field (default `h264`).
 2. **Render layer:** thread a `codec` argument through `render_comp_to_mp4` /
@@ -55,9 +55,11 @@ Rendering is hardwired to a single H.264 output module and an `.mp4` container:
 
 ## Open questions
 
-1. **ProRes output-module name** — the render applies an AE output-module
-   *preset by name*. What is the exact ProRes 422 preset name in your AE?
-   (assuming: `"Apple ProRes 422"`, the standard built-in)
+1. **Output-module preset names** — the render applies AE output-module
+   *presets by name*. **Resolved (Nick, 2026-12-31):** the AE project has two
+   presets — `"HQ"` (ProRes) and `"mp4"` (H.264). These replace the initial
+   `"H.264 - Match Render Settings - 15 Mbps"` / `"Apple ProRes 422"`
+   placeholders.
 2. **Container/filename** — ProRes 422 is a `.mov`, so ProRes exports would be
    named `SH_{code}_V{version:02d}.mov` (same pattern, `.mov` extension). OK?
    (assuming: yes)
