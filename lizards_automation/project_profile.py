@@ -137,12 +137,12 @@ class ProjectProfile:
         default_factory=lambda: {
             "h264": EditCodec(
                 label="MP4 (H.264)",
-                output_module="H.264 - Match Render Settings - 15 Mbps",
+                output_module="mp4",
                 filename_template="SH_{code}_V{version:02d}.mp4",
             ),
             "prores422": EditCodec(
                 label="ProRes 422",
-                output_module="Apple ProRes 422",
+                output_module="HQ",
                 filename_template="SH_{code}_V{version:02d}.mov",
             ),
         }
